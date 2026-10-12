@@ -1,0 +1,13 @@
+{
+    "name": "@clansocket/watchdog",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "The ClanSocket relay watchdog: probes the relay and keeps 90 days of relay-wide health samples and incidents. A workspace shell over a Cargo crate; the gate is Cargo's own.",
+    "scripts": {
+        "build": "cargo build --release",
+        "test": "cargo test",
+        "lint": "cargo clippy --all-targets -- -D warnings",
+        "verify": "cargo clippy --all-targets -- -D warnings && cargo test"
+    }
+}

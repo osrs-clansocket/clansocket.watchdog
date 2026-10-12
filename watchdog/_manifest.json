@@ -1,0 +1,61 @@
+{
+    "label": "ClanSocket Watchdog",
+    "summary": "A small Rust service beside the relay. It probes the relay's public stats every ten seconds and keeps 90 days of relay-wide health samples and incidents, which the relay page reads for its stability history.",
+    "maturity": "experimental",
+    "domains": [
+        { "meta": "observability", "sub": "health-monitoring" },
+        { "meta": "observability", "sub": "metrics" }
+    ],
+    "capabilities": ["relay-health-probe", "tiered-sample-history", "incident-detection", "uptime-history-api"],
+    "overlaps": [],
+    "incompatibleWith": [],
+    "supersedes": [],
+    "visibility": { "private": true, "hidden": false },
+    "ecosystem": "rust",
+    "deliverAs": "source",
+    "entries": [],
+    "docs": {
+        "overview": "`src/main.rs` reads three environment variables, opens the store, starts the probe thread and serves the history routes. The probe in `src/history/probes/counter_probe.rs` reads `GET /v1/stats` from the relay with a 5 second timeout. `src/history/coordinators/probe_coordinator.rs` turns each result into a sample and into incident changes: three failed probes open an unreachable incident, three answers slower than one second open a slow incident, and a changed relay start time records a restart. `src/history/stores/probe_store.rs` keeps three tiers on disk as newline-delimited JSON. Raw samples every 10 seconds stay for 24 hours, at most 9,000 rows. One-minute rows stay until 7 days, at most 8,700 rows. Ten-minute rows stay until 90 days, at most 11,958 rows. Each tier folds into the next once an hour, and a rewrite goes through a temporary file and a rename. `src/history/listeners/probe_listener.rs` serves `GET /v1/history?range=24h|7d|30d|90d` and `GET /v1/incidents`, read-only and rate-limited per address. A sample holds only relay-wide figures: reachability, probe latency, plugin, stream and consumer counts, event and byte rates, and the plugin ping median.",
+        "whenToUse": [
+            "Reading the relay's uptime, downtime, restarts and slow periods over the last 24 hours to 90 days.",
+            "Showing a history the relay itself cannot keep, since the relay persists nothing."
+        ],
+        "whenNotToUse": [
+            "Storing any clan, member, account or payload data; a sample holds relay-wide figures alone.",
+            "Live figures; those come from the relay's own `/v1/stats` and `/v1/stats/stream`."
+        ],
+        "quickStart": [
+            {
+                "intent": "Run the watchdog against a local relay",
+                "lang": "sh",
+                "code": "cd clansocket.project/clansocket.new/clansocket-watchdog\nCLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket-watchdog cargo run --release"
+            },
+            {
+                "intent": "Check the configuration without starting",
+                "lang": "sh",
+                "code": "CLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket-watchdog cargo run -- --check-config"
+            }
+        ],
+        "configuration": "`CLANSOCKET_WATCHDOG_RELAY` is the relay's base URL, `CLANSOCKET_WATCHDOG_ADDR` the address the history routes listen on, and `CLANSOCKET_WATCHDOG_STORE` the folder that holds the tiers. A missing or malformed variable exits with code 2, and a store the process cannot write exits with code 1.",
+        "install": "A workspace shell over a Cargo crate: `Cargo.toml` declares the Rust dependencies, and the `package.json` beside it carries no npm dependency.",
+        "disposal": [
+            "Stop the unit and delete the store folder; the relay and its page keep working, and the page shows the history as unavailable.",
+            "Remove the crate, its `package.json`, this manifest and the two run-lock suites together."
+        ],
+        "aiContext": [
+            "The watchdog is a separate process so the relay stays stateless: the relay persists nothing, and the history lives here.",
+            "Every stored figure is relay-wide. The probe decodes only the fields it keeps, so a field the relay adds never reaches the store.",
+            "Incident causes are a closed set: `unreachable`, `slow` and `restart`. An unknown cause fails to parse."
+        ],
+        "apiNotes": [
+            {
+                "name": "GET /v1/history?range=",
+                "note": "the uptime share, the peaks, at most 288 merged samples and one row per day for the range, plus the watchdog's version, start time and last probe."
+            },
+            {
+                "name": "GET /v1/incidents",
+                "note": "every incident of the last 90 days, newest first, with start, end (null while open) and cause."
+            }
+        ]
+    }
+}
