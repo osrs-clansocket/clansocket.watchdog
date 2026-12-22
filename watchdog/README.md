@@ -39,7 +39,7 @@ A workspace shell over a Cargo crate: `Cargo.toml` declares the Rust dependencie
 ## Quick start
 
 ```sh EXAMPLE: Run the watchdog against a local relay
-cd clansocket.project/clansocket.new/clansocket-watchdog
+cd clansocket-watchdog
 CLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket-watchdog cargo run --release
 ```
 

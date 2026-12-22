@@ -28,7 +28,7 @@
             {
                 "intent": "Run the watchdog against a local relay",
                 "lang": "sh",
-                "code": "cd clansocket.project/clansocket.new/clansocket-watchdog\nCLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket-watchdog cargo run --release"
+                "code": "cd clansocket-watchdog\nCLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket-watchdog cargo run --release"
             },
             {
                 "intent": "Check the configuration without starting",
