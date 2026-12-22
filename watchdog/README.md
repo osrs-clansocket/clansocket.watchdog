@@ -1,4 +1,3 @@
-<!-- govlab.docs: generated from _manifest.json — edit the manifest, run "npm run docs:generate"; do not edit this generated file. -->
 
 # @clansocket/watchdog
 
@@ -84,7 +83,7 @@ A leaf — no runtime dependencies.
 
 ## Domains
 
-The software domains this package serves — declared in `_manifest.json` `domains`, from the controlled two-tier `@govlab/docs` software-domain vocabulary (`meta → sub`):
+The domains this package serves:
 
 - **observability** — health-monitoring, metrics
 
@@ -106,6 +105,5 @@ The software domains this package serves — declared in `_manifest.json` `domai
 experimental · 0 exports · 0 deps · 0 principles · 0 concepts
 <!-- /concern:metrics -->
 
-<!-- govlab.docs:footer changed="2026-10-17T14:20:45.767Z" -->
 
 _Last generated: December, 21 2026 - 20:18 | Last changed: October, 17 2026 - 14:20_
