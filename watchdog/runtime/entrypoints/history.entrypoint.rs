@@ -1,23 +1,23 @@
-mod history {
-    pub mod coordinators {
-        pub mod probe_coordinator;
-    }
-    pub mod listeners {
-        pub mod probe_listener;
-    }
-    pub mod probes {
-        pub mod counter_probe;
-    }
-    pub mod reporters {
-        pub mod probe_reporter;
-    }
-    pub mod stores {
-        pub mod probe_store;
-    }
-    pub mod types {
-        pub mod probe_types;
-    }
-}
+#[path = "../../core/types/history.types.rs"]
+mod history_types;
+#[path = "../../core/types/incident.types.rs"]
+mod incident_types;
+#[path = "../../core/types/sample.types.rs"]
+mod sample_types;
+#[path = "../../core/rules/incident.rule.rs"]
+mod incident_rule;
+#[path = "../../core/reporters/history.reporter.rs"]
+mod history_reporter;
+#[path = "../readers/relay.reader.rs"]
+mod relay_reader;
+#[path = "../writers/store.writer.rs"]
+mod store_writer;
+#[path = "../orchestrators/relay.orchestrator.rs"]
+mod relay_orchestrator;
+#[path = "../throttling/address.throttling.rs"]
+mod address_throttling;
+#[path = "../endpoints/history.endpoint.rs"]
+mod history_endpoint;
 
 use std::env;
 use std::path::PathBuf;
@@ -27,11 +27,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use history::coordinators::probe_coordinator::{self, Watch, now_ms};
-use history::listeners::probe_listener;
-use history::probes::counter_probe::CounterProbe;
-use history::stores::probe_store::Store;
-use history::types::probe_types::WatchdogFacts;
+use history_types::WatchdogFacts;
+use relay_orchestrator::{Watch, log, now_ms};
+use relay_reader::CounterProbe;
+use store_writer::Store;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELAY_VAR: &str = "CLANSOCKET_WATCHDOG_RELAY";
@@ -58,14 +57,14 @@ fn config() -> Result<Config, String> {
 }
 
 fn fail(code: u8, subject: &str, state: &str) -> ExitCode {
-    eprintln!("clansocket-watchdog: {subject}: {state}");
+    log(subject, state);
     ExitCode::from(code)
 }
 
 fn main() -> ExitCode {
     let flag = env::args().nth(1);
     if flag.as_deref() == Some("--version") {
-        println!("clansocket-watchdog {VERSION}");
+        println!("clansocket.watchdog {VERSION}");
         return ExitCode::SUCCESS;
     }
     let cfg = match config() {
@@ -73,7 +72,7 @@ fn main() -> ExitCode {
         Err(err) => return fail(EXIT_CONFIG, "config", &err),
     };
     if flag.as_deref() == Some("--check-config") {
-        println!("clansocket-watchdog: config: valid");
+        println!("clansocket.watchdog: config: valid");
         return ExitCode::SUCCESS;
     }
     if let Some(other) = flag {
@@ -104,14 +103,14 @@ fn main() -> ExitCode {
     let prober = {
         let watch = Arc::clone(&watch);
         let stop = Arc::clone(&stop);
-        thread::spawn(move || probe_coordinator::run(&watch, &probe, PROBE_INTERVAL, &stop))
+        thread::spawn(move || relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop))
     };
 
-    eprintln!("clansocket-watchdog: server: listening on {}", cfg.addr);
-    probe_listener::serve(&server, &watch, &stop);
+    log("server", &format!("listening on {}", cfg.addr));
+    history_endpoint::serve(&server, &watch, &stop);
     if prober.join().is_err() {
         return fail(EXIT_RUNTIME, "probe", "the probe thread panicked");
     }
-    eprintln!("clansocket-watchdog: server: stopped");
+    log("server", "stopped");
     ExitCode::SUCCESS
 }
