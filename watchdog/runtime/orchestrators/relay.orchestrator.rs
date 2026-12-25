@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::history_types::WatchdogFacts;
+use crate::history_types::{SECOND_MS, WatchdogFacts};
 use crate::incident_rule::Tracker;
 use crate::relay_reader::CounterProbe;
 use crate::store_writer::Store;
@@ -16,7 +16,9 @@ pub struct Watch {
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| {
+        d.as_secs().cast_signed() * SECOND_MS + i64::from(d.subsec_millis())
+    })
 }
 
 pub fn log(subject: &str, state: &str) {
@@ -24,7 +26,11 @@ pub fn log(subject: &str, state: &str) {
 }
 
 pub fn run(watch: &Watch, probe: &CounterProbe, interval: Duration, stop: &AtomicBool) {
-    let (open, started_at) = watch.store.lock().map(|s| (s.open_incidents(), s.started_at())).unwrap_or_default();
+    let (open, started_at) = watch
+        .store
+        .lock()
+        .map(|s| (s.open_incidents(), s.started_at()))
+        .unwrap_or_default();
     let mut tracker = Tracker::resume(open, started_at);
     let mut reachable: Option<bool> = None;
 
@@ -51,8 +57,15 @@ pub fn run(watch: &Watch, probe: &CounterProbe, interval: Duration, stop: &Atomi
                 log("store", &format!("start write failed: {err}"));
             }
             for incident in &observation.changes {
-                let state = if incident.end_ms.is_some() { "closed" } else { "opened" };
-                log("incident", &format!("{:?} {state}", incident.cause).to_lowercase());
+                let state = if incident.end_ms.is_some() {
+                    "closed"
+                } else {
+                    "opened"
+                };
+                log(
+                    "incident",
+                    &format!("{:?} {state}", incident.cause).to_lowercase(),
+                );
                 if let Err(err) = store.record_incident(*incident, now) {
                     log("store", &format!("incident write failed: {err}"));
                 }

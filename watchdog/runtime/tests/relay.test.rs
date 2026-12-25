@@ -9,7 +9,10 @@ const STATS: &str = r#"{"schema":1,"relay":{"version":"test","startedAtMs":42},"
 
 fn fake_relay(body: &'static str) -> Result<String, Failure> {
     let server = tiny_http::Server::http("127.0.0.1:0")?;
-    let addr = server.server_addr().to_ip().ok_or("the fake relay has no address")?;
+    let addr = server
+        .server_addr()
+        .to_ip()
+        .ok_or("the fake relay has no address")?;
     thread::spawn(move || {
         if let Ok(request) = server.recv() {
             let _ = request.respond(tiny_http::Response::from_string(body));
@@ -31,21 +34,88 @@ const LEAKY_STATS: &str = r#"{"schema":1,"relay":{"version":"PrivacyProbeClan","
 
 fn leaks(text: &str) -> Vec<&'static str> {
     let folded = text.to_lowercase();
-    ["PrivacyProbeClan", "ProbeRsn", "probehash"].into_iter().filter(|probe| folded.contains(&probe.to_lowercase())).collect()
+    ["PrivacyProbeClan", "ProbeRsn", "probehash"]
+        .into_iter()
+        .filter(|probe| folded.contains(&probe.to_lowercase()))
+        .collect()
 }
 
 #[test]
 fn a_sample_keeps_no_name_the_relay_sends() -> Outcome {
-    assert_eq!(leaks(LEAKY_STATS).len(), 3, "the planted body carries every probe string");
+    assert_eq!(
+        leaks(LEAKY_STATS).len(),
+        3,
+        "the planted body carries every probe string"
+    );
     let reading = CounterProbe::new(&fake_relay(LEAKY_STATS)?, Duration::from_secs(2)).read()?;
     let stored = serde_json::to_string(&crate::sample_types::Sample::up(1, &reading))?;
-    assert_eq!(leaks(&stored), Vec::<&str>::new(), "the stored sample carries a probe string: {stored}");
+    assert_eq!(
+        leaks(&stored),
+        Vec::<&str>::new(),
+        "the stored sample carries a probe string: {stored}"
+    );
+    Ok(())
+}
+
+const CONTRACT: &str = "../relay/presentation/assets/protocol.generated.json";
+
+fn contract_body(rows: &serde_json::Value) -> serde_json::Value {
+    let mut body = serde_json::Map::new();
+    let fields = rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.get("field")?.as_str());
+    let mut paths: Vec<&str> = fields.collect();
+    paths.sort_by_key(|path| std::cmp::Reverse(path.matches('.').count()));
+    'paths: for path in paths {
+        let mut parts: Vec<&str> = path.split('.').collect();
+        let Some(last) = parts.pop() else { continue };
+        let mut level = &mut body;
+        for part in parts {
+            let entry = level
+                .entry(part)
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+            if !entry.is_object() {
+                *entry = serde_json::Value::Object(serde_json::Map::new());
+            }
+            let Some(inner) = entry.as_object_mut() else {
+                continue 'paths;
+            };
+            level = inner;
+        }
+        level.entry(last).or_insert(serde_json::Value::from(1));
+    }
+    serde_json::Value::Object(body)
+}
+
+#[test]
+fn every_figure_the_watchdog_reads_is_one_the_relay_contract_writes() -> Outcome {
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT);
+    let contract: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(place)?)?;
+    let rows = contract
+        .get("stats")
+        .ok_or("the contract holds no stats rows")?;
+    let body = contract_body(rows);
+    serde_json::from_value::<Stats>(body.clone())?;
+    let renamed = serde_json::to_string(&body)?.replace("pluginsOnline", "pluginsConnected");
+    assert!(
+        serde_json::from_str::<Stats>(&renamed).is_err(),
+        "a renamed field still reads"
+    );
     Ok(())
 }
 
 #[test]
 fn a_closed_port_is_a_failed_probe() -> Outcome {
-    let addr = tiny_http::Server::http("127.0.0.1:0")?.server_addr().to_ip().ok_or("the port has no address")?;
-    assert!(CounterProbe::new(&format!("http://{addr}"), Duration::from_secs(1)).read().is_err());
+    let addr = tiny_http::Server::http("127.0.0.1:0")?
+        .server_addr()
+        .to_ip()
+        .ok_or("the port has no address")?;
+    assert!(
+        CounterProbe::new(&format!("http://{addr}"), Duration::from_secs(1))
+            .read()
+            .is_err()
+    );
     Ok(())
 }

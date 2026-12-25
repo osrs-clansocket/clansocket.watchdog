@@ -20,11 +20,17 @@ fn caller(peer: IpAddr, client: Option<&str>) -> IpAddr {
     if !peer.is_loopback() {
         return peer;
     }
-    client.and_then(|value| value.trim().parse().ok()).unwrap_or(peer)
+    client
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(peer)
 }
 
 fn client_header(request: &Request) -> Option<&str> {
-    request.headers().iter().find(|h| h.field.equiv(CLIENT_HEADER)).map(|h| h.value.as_str())
+    request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv(CLIENT_HEADER))
+        .map(|h| h.value.as_str())
 }
 
 type Answer = Response<std::io::Cursor<Vec<u8>>>;
@@ -43,14 +49,21 @@ fn status(code: u16) -> Answer {
 
 fn json<T: Serialize>(value: &T) -> Answer {
     match serde_json::to_string(value) {
-        Ok(body) => with(Response::from_string(body), "Content-Type", "application/json"),
+        Ok(body) => with(
+            Response::from_string(body),
+            "Content-Type",
+            "application/json",
+        ),
         Err(_) => status(500),
     }
 }
 
 fn range_of(url: &str) -> Option<Range> {
     let query = url.split_once('?').map_or("", |(_, q)| q);
-    query.split('&').find_map(|pair| pair.strip_prefix(RANGE_PARAM)).map_or(Some(Range::Day), Range::parse)
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(RANGE_PARAM))
+        .map_or(Some(Range::Day), Range::parse)
 }
 
 fn answer(watch: &Watch, request: &Request) -> Answer {
@@ -90,8 +103,14 @@ pub fn serve(server: &Server, watch: &Watch, stop: &AtomicBool) {
                 continue;
             }
         };
-        let allowed = request.remote_addr().is_none_or(|addr| limiter.allow(caller(addr.ip(), client_header(&request)), Instant::now()));
-        let response = if allowed { answer(watch, &request) } else { status(429) };
+        let allowed = request.remote_addr().is_none_or(|addr| {
+            limiter.allow(caller(addr.ip(), client_header(&request)), Instant::now())
+        });
+        let response = if allowed {
+            answer(watch, &request)
+        } else {
+            status(429)
+        };
         let response = with(response, "Access-Control-Allow-Origin", "*");
         let response = with(response, "Access-Control-Allow-Methods", "GET");
         let response = with(response, "Cache-Control", "no-store");

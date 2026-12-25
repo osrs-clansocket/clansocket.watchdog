@@ -8,22 +8,51 @@ use crate::store_writer::Store;
 
 type Outcome<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>)> {
-    let dir = std::env::temp_dir().join(format!("clansocket.watchdog-listener-{name}-{}", std::process::id()));
+const RELAY_CONSTANTS: &str = "../relay/core/constants/protocol_constants.go";
+
+#[test]
+fn the_client_header_is_the_one_the_relay_declares() -> Outcome {
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(RELAY_CONSTANTS);
+    let source = std::fs::read_to_string(place)?;
+    let quoted = |name: &str| source.contains(&format!("\"{name}\""));
+    assert!(
+        quoted(CLIENT_HEADER),
+        "the relay declares no header {CLIENT_HEADER}"
+    );
+    assert!(
+        !quoted("X-Clansocket-Caller"),
+        "a planted header name is found"
+    );
+    Ok(())
+}
+
+fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::PathBuf)> {
+    let dir = std::env::temp_dir().join(format!(
+        "clansocket.watchdog-listener-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     let mut store = Store::open(&dir)?;
     let now = now_ms();
     store.append(Sample::down(now - 20_000))?;
     let watch = Arc::new(Watch {
         store: Mutex::new(store),
-        facts: Mutex::new(WatchdogFacts { version: "test", started_at_ms: now, last_probe_ms: Some(now), last_probe_ok: Some(false) }),
+        facts: Mutex::new(WatchdogFacts {
+            version: "test",
+            started_at_ms: now,
+            last_probe_ms: Some(now),
+            last_probe_ok: Some(false),
+        }),
     });
     let server = Server::http("127.0.0.1:0")?;
-    let addr = server.server_addr().to_ip().ok_or("the server has no address")?;
+    let addr = server
+        .server_addr()
+        .to_ip()
+        .ok_or("the server has no address")?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     thread::spawn(move || serve(&server, &watch, &flag));
-    Ok((format!("http://{addr}"), stop))
+    Ok((format!("http://{addr}"), stop, dir))
 }
 
 fn status_of(agent: &ureq::Agent, url: &str) -> u16 {
@@ -36,22 +65,34 @@ fn status_of(agent: &ureq::Agent, url: &str) -> u16 {
 
 #[test]
 fn the_routes_answer_while_the_relay_is_down() -> Outcome {
-    let (base, stop) = serve_scratch("routes")?;
+    let (base, stop, dir) = serve_scratch("routes")?;
     let agent = ureq::Agent::new_with_defaults();
 
-    let history: serde_json::Value = agent.get(format!("{base}{HISTORY_PATH}?range=7d")).call()?.body_mut().read_json()?;
+    let history: serde_json::Value = agent
+        .get(format!("{base}{HISTORY_PATH}?range=7d"))
+        .call()?
+        .body_mut()
+        .read_json()?;
     assert_eq!(history["schema"], 1);
     assert_eq!(history["range"], "7d");
     assert_eq!(history["uptime"], 0.0);
     assert_eq!(history["watchdog"]["version"], "test");
     assert_eq!(history["watchdog"]["lastProbeOk"], false);
 
-    let incidents: serde_json::Value = agent.get(format!("{base}{INCIDENTS_PATH}")).call()?.body_mut().read_json()?;
+    let incidents: serde_json::Value = agent
+        .get(format!("{base}{INCIDENTS_PATH}"))
+        .call()?
+        .body_mut()
+        .read_json()?;
     assert_eq!(incidents["schema"], 1);
 
-    assert_eq!(status_of(&agent, &format!("{base}{HISTORY_PATH}?range=1y")), 400);
+    assert_eq!(
+        status_of(&agent, &format!("{base}{HISTORY_PATH}?range=1y")),
+        400
+    );
     assert_eq!(status_of(&agent, &format!("{base}/v1/other")), 404);
     stop.store(true, Ordering::Relaxed);
+    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 

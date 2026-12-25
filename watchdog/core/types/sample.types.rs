@@ -38,7 +38,11 @@ pub struct Reading {
 
 impl Sample {
     pub fn down(t: i64) -> Self {
-        Self { t, n: 1, ..Self::default() }
+        Self {
+            t,
+            n: 1,
+            ..Self::default()
+        }
     }
 
     pub fn up(t: i64, r: &Reading) -> Self {
@@ -81,7 +85,9 @@ impl Sample {
         self.bytes_out = mean(self.bytes_out, other.bytes_out);
         let pings = self.n_ping + other.n_ping;
         if pings > 0 {
-            self.ping_ms = (self.ping_ms * f64::from(self.n_ping) + other.ping_ms * f64::from(other.n_ping)) / f64::from(pings);
+            self.ping_ms = (self.ping_ms * f64::from(self.n_ping)
+                + other.ping_ms * f64::from(other.n_ping))
+                / f64::from(pings);
         }
         self.n_ping = pings;
         self.plugins_max = self.plugins_max.max(other.plugins_max);
@@ -98,7 +104,10 @@ pub fn series(samples: &[Sample], origin: i64, bucket_ms: i64) -> Vec<Sample> {
         let start = origin + (sample.t - origin).div_euclid(bucket_ms) * bucket_ms;
         match out.last_mut() {
             Some(bucket) if bucket.t == start => bucket.merge(sample),
-            _ => out.push(Sample { t: start, ..*sample }),
+            _ => out.push(Sample {
+                t: start,
+                ..*sample
+            }),
         }
     }
     out

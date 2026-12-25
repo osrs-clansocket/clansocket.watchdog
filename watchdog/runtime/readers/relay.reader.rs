@@ -45,8 +45,14 @@ pub struct CounterProbe {
 
 impl CounterProbe {
     pub fn new(relay: &str, timeout: Duration) -> Self {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(timeout)).build().into();
-        Self { agent, url: format!("{}{STATS_PATH}", relay.trim_end_matches('/')) }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .build()
+            .into();
+        Self {
+            agent,
+            url: format!("{}{STATS_PATH}", relay.trim_end_matches('/')),
+        }
     }
 
     pub fn read(&self) -> Result<Reading, String> {

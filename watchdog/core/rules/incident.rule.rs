@@ -40,7 +40,11 @@ pub struct Tracker {
 
 impl Tracker {
     pub fn resume(open: Vec<Incident>, started_at: Option<i64>) -> Self {
-        Self { started_at, open, ..Self::default() }
+        Self {
+            started_at,
+            open,
+            ..Self::default()
+        }
     }
 
     pub fn started_at(&self) -> Option<i64> {
@@ -55,7 +59,11 @@ impl Tracker {
         if self.is_open(cause) {
             return;
         }
-        let incident = Incident { start_ms, end_ms: None, cause };
+        let incident = Incident {
+            start_ms,
+            end_ms: None,
+            cause,
+        };
         self.open.push(incident);
         changes.push(incident);
     }
@@ -84,7 +92,11 @@ impl Tracker {
                 if let Some(previous) = self.started_at.replace(reading.started_at_ms)
                     && previous != reading.started_at_ms
                 {
-                    changes.push(Incident { start_ms: reading.started_at_ms, end_ms: Some(reading.started_at_ms), cause: Cause::Restart });
+                    changes.push(Incident {
+                        start_ms: reading.started_at_ms,
+                        end_ms: Some(reading.started_at_ms),
+                        cause: Cause::Restart,
+                    });
                 }
 
                 if reading.latency_ms >= SLOW_MS {

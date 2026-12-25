@@ -1,23 +1,25 @@
-#[path = "../../core/types/history.types.rs"]
-mod history_types;
-#[path = "../../core/types/incident.types.rs"]
-mod incident_types;
-#[path = "../../core/types/sample.types.rs"]
-mod sample_types;
-#[path = "../../core/rules/incident.rule.rs"]
-mod incident_rule;
-#[path = "../../core/reporters/history.reporter.rs"]
-mod history_reporter;
-#[path = "../readers/relay.reader.rs"]
-mod relay_reader;
-#[path = "../writers/store.writer.rs"]
-mod store_writer;
-#[path = "../orchestrators/relay.orchestrator.rs"]
-mod relay_orchestrator;
 #[path = "../throttling/address.throttling.rs"]
 mod address_throttling;
 #[path = "../endpoints/history.endpoint.rs"]
 mod history_endpoint;
+#[path = "../../core/reporters/history.reporter.rs"]
+mod history_reporter;
+#[path = "../../core/types/history.types.rs"]
+mod history_types;
+#[path = "../../core/rules/incident.rule.rs"]
+mod incident_rule;
+#[path = "../../core/types/incident.types.rs"]
+mod incident_types;
+#[path = "../writers/line.writer.rs"]
+mod line_writer;
+#[path = "../orchestrators/relay.orchestrator.rs"]
+mod relay_orchestrator;
+#[path = "../readers/relay.reader.rs"]
+mod relay_reader;
+#[path = "../../core/types/sample.types.rs"]
+mod sample_types;
+#[path = "../writers/store.writer.rs"]
+mod store_writer;
 
 use std::env;
 use std::path::PathBuf;
@@ -48,12 +50,21 @@ struct Config {
 }
 
 fn config() -> Result<Config, String> {
-    let read = |name: &str| env::var(name).ok().filter(|v| !v.is_empty()).ok_or(format!("{name} is required"));
+    let read = |name: &str| {
+        env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or(format!("{name} is required"))
+    };
     let relay = read(RELAY_VAR)?;
     if !relay.starts_with("http://") && !relay.starts_with("https://") {
         return Err(format!("{RELAY_VAR} must be an http or https URL"));
     }
-    Ok(Config { relay, addr: read(ADDR_VAR)?, store: PathBuf::from(read(STORE_VAR)?) })
+    Ok(Config {
+        relay,
+        addr: read(ADDR_VAR)?,
+        store: PathBuf::from(read(STORE_VAR)?),
+    })
 }
 
 fn fail(code: u8, subject: &str, state: &str) -> ExitCode {
@@ -76,12 +87,22 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if let Some(other) = flag {
-        return fail(EXIT_CONFIG, "arguments", &format!("unknown argument {other}"));
+        return fail(
+            EXIT_CONFIG,
+            "arguments",
+            &format!("unknown argument {other}"),
+        );
     }
 
     let store = match Store::open(&cfg.store) {
         Ok(store) => store,
-        Err(err) => return fail(EXIT_RUNTIME, "store", &format!("{}: {err}", cfg.store.display())),
+        Err(err) => {
+            return fail(
+                EXIT_RUNTIME,
+                "store",
+                &format!("{}: {err}", cfg.store.display()),
+            );
+        }
     };
     let server = match tiny_http::Server::http(&cfg.addr) {
         Ok(server) => server,
@@ -97,7 +118,12 @@ fn main() -> ExitCode {
 
     let watch = Arc::new(Watch {
         store: Mutex::new(store),
-        facts: Mutex::new(WatchdogFacts { version: VERSION, started_at_ms: now_ms(), last_probe_ms: None, last_probe_ok: None }),
+        facts: Mutex::new(WatchdogFacts {
+            version: VERSION,
+            started_at_ms: now_ms(),
+            last_probe_ms: None,
+            last_probe_ok: None,
+        }),
     });
     let probe = CounterProbe::new(&cfg.relay, PROBE_TIMEOUT);
     let prober = {

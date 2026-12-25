@@ -13,9 +13,11 @@ pub struct Limiter {
 
 impl Limiter {
     pub fn allow(&mut self, ip: IpAddr, now: Instant) -> bool {
-        self.buckets.retain(|_, (_, last)| now.duration_since(*last) < LIMITER_IDLE);
+        self.buckets
+            .retain(|_, (_, last)| now.duration_since(*last) < LIMITER_IDLE);
         let (tokens, last) = self.buckets.entry(ip).or_insert((BURST, now));
-        *tokens = (*tokens + now.duration_since(*last).as_secs_f64() * REFILL_PER_SECOND).min(BURST);
+        *tokens =
+            (*tokens + now.duration_since(*last).as_secs_f64() * REFILL_PER_SECOND).min(BURST);
         *last = now;
         if *tokens < 1.0 {
             return false;

@@ -1,12 +1,10 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
-
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 
 use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::incident_types::Incident;
+use crate::line_writer::{TEMP_SUFFIX, append_line, read_lines, rewrite};
 use crate::sample_types::{Sample, series};
 
 pub const RAW_KEEP_MS: i64 = DAY_MS;
@@ -15,14 +13,14 @@ pub const HISTORY_KEEP_MS: i64 = 90 * DAY_MS;
 pub const COMPACT_SLACK_MS: i64 = HOUR_MS;
 pub const TEN_MINUTES_MS: i64 = 10 * MINUTE_MS;
 
-const RAW_FILE: &str = "raw.ndjson";
+pub const RAW_FILE: &str = "raw.ndjson";
 const MINUTE_FILE: &str = "minute.ndjson";
 const TEN_MINUTE_FILE: &str = "ten-minute.ndjson";
 const INCIDENT_FILE: &str = "incidents.ndjson";
 const START_FILE: &str = "start.ndjson";
-const TEMP_SUFFIX: &str = "tmp";
+const FORM_FILE: &str = "form.ndjson";
+pub const STORE_FORM: u32 = 1;
 const WRITE_PROBE: &str = ".write-probe";
-const NEWLINE: char = '\n';
 
 pub struct Store {
     dir: PathBuf,
@@ -45,6 +43,17 @@ impl Store {
         let probe = dir.join(WRITE_PROBE);
         File::create(&probe)?;
         fs::remove_file(probe)?;
+        let form_path = dir.join(FORM_FILE);
+        match read_lines::<u32>(&form_path)?.last().copied() {
+            Some(form) if form > STORE_FORM => {
+                let state = format!(
+                    "the store holds form {form}, and this revision reads forms up to {STORE_FORM}"
+                );
+                return Err(io::Error::new(io::ErrorKind::InvalidData, state));
+            }
+            Some(form) if form == STORE_FORM => {}
+            _ => rewrite(&form_path, &[STORE_FORM])?,
+        }
 
         Ok(Self {
             dir: dir.to_path_buf(),
@@ -85,7 +94,11 @@ impl Store {
             rewrite(&self.dir.join(MINUTE_FILE), &self.minute)?;
         }
         let horizon = now - HISTORY_KEEP_MS;
-        if self.ten_minute.first().is_some_and(|s| s.t < horizon - COMPACT_SLACK_MS) {
+        if self
+            .ten_minute
+            .first()
+            .is_some_and(|s| s.t < horizon - COMPACT_SLACK_MS)
+        {
             self.ten_minute.retain(|s| s.t >= horizon);
             rewrite(&self.dir.join(TEN_MINUTE_FILE), &self.ten_minute)?;
         }
@@ -93,17 +106,26 @@ impl Store {
     }
 
     pub fn record_incident(&mut self, incident: Incident, now: i64) -> io::Result<()> {
-        match self.incidents.iter_mut().find(|i| i.start_ms == incident.start_ms && i.cause == incident.cause) {
+        match self
+            .incidents
+            .iter_mut()
+            .find(|i| i.start_ms == incident.start_ms && i.cause == incident.cause)
+        {
             Some(held) => *held = incident,
             None => self.incidents.push(incident),
         }
         let horizon = now - HISTORY_KEEP_MS;
-        self.incidents.retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
+        self.incidents
+            .retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
         rewrite(&self.dir.join(INCIDENT_FILE), &self.incidents)
     }
 
     pub fn open_incidents(&self) -> Vec<Incident> {
-        self.incidents.iter().filter(|i| i.end_ms.is_none()).copied().collect()
+        self.incidents
+            .iter()
+            .filter(|i| i.end_ms.is_none())
+            .copied()
+            .collect()
     }
 
     pub fn incidents(&self) -> Vec<Incident> {
@@ -129,7 +151,10 @@ impl Store {
 }
 
 fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec<Sample>> {
-    if tier.first().is_none_or(|s| s.t >= cutoff - COMPACT_SLACK_MS) {
+    if tier
+        .first()
+        .is_none_or(|s| s.t >= cutoff - COMPACT_SLACK_MS)
+    {
         return None;
     }
     let edge = cutoff - cutoff.rem_euclid(bucket_ms);
@@ -158,70 +183,6 @@ fn append_folded(path: &Path, tier: &mut Vec<Sample>, folded: Vec<Sample>) -> io
         rewrite(path, tier)?;
     }
     Ok(())
-}
-
-fn read_lines<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err),
-    };
-    let lines: Vec<&str> = text.split_inclusive(NEWLINE).collect();
-    let last = lines.len().saturating_sub(1);
-    let mut out = Vec::with_capacity(lines.len());
-    let mut kept = 0;
-    for (i, raw) in lines.iter().enumerate() {
-        match serde_json::from_str(raw.strip_suffix(NEWLINE).unwrap_or(raw)) {
-            Ok(value) => {
-                out.push(value);
-                kept += raw.len();
-            }
-            Err(_) if i == last => {}
-            Err(err) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}:{}: {err}", path.display(), i + 1))),
-        }
-    }
-    if kept < text.len() || (!text.is_empty() && !text.ends_with(NEWLINE)) {
-        cut(path, &text[..kept])?;
-    }
-    Ok(out)
-}
-
-fn cut(path: &Path, whole: &str) -> io::Result<()> {
-    let temp = path.with_extension(TEMP_SUFFIX);
-    {
-        let mut file = File::create(&temp)?;
-        file.write_all(whole.as_bytes())?;
-        if !whole.is_empty() && !whole.ends_with(NEWLINE) {
-            file.write_all(b"\n")?;
-        }
-        file.sync_data()?;
-    }
-    fs::rename(temp, path)
-}
-
-fn line<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
-    let mut line = serde_json::to_vec(value).map_err(io::Error::other)?;
-    line.push(b'\n');
-    Ok(line)
-}
-
-fn append_line<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let bytes = line(value)?;
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(&bytes)?;
-    file.sync_data()
-}
-
-fn rewrite<T: Serialize>(path: &Path, values: &[T]) -> io::Result<()> {
-    let temp = path.with_extension(TEMP_SUFFIX);
-    {
-        let mut file = File::create(&temp)?;
-        for value in values {
-            file.write_all(&line(value)?)?;
-        }
-        file.sync_data()?;
-    }
-    fs::rename(temp, path)
 }
 
 #[cfg(test)]
