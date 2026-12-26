@@ -1,10 +1,65 @@
 use super::*;
 
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+fn numbered(number: u32) -> IpAddr {
+    IpAddr::from(number.to_be_bytes())
+}
+
 #[test]
 fn an_address_is_limited_after_its_burst() {
-    let mut limiter = Limiter::default();
-    let ip = IpAddr::from([127, 0, 0, 1]);
     let now = Instant::now();
+    let mut limiter = Limiter::new(now);
+    let ip = IpAddr::from([127, 0, 0, 1]);
     let allowed = (0..40).filter(|_| limiter.allow(ip, now)).count();
     assert_eq!(allowed, 30);
+}
+
+#[test]
+fn an_idle_address_leaves_with_no_further_request() {
+    let start = Instant::now();
+    let mut limiter = Limiter::new(start);
+    assert!(limiter.allow(numbered(1), start));
+    let mut now = start;
+    while now + PRUNE_INTERVAL < start + TEN_MINUTES {
+        now += PRUNE_INTERVAL;
+        limiter.prune(now);
+    }
+    assert!(limiter.buckets.is_empty(), "held past {TEN_MINUTES:?}");
+}
+
+#[test]
+fn a_caller_that_returns_keeps_its_spent_bucket() {
+    let start = Instant::now();
+    let mut limiter = Limiter::new(start);
+    for _ in 0..30 {
+        assert!(limiter.allow(numbered(1), start));
+    }
+    limiter.prune(start + PRUNE_INTERVAL);
+    assert!(!limiter.allow(numbered(1), start));
+}
+
+#[test]
+fn a_full_store_holds_its_count_and_one_share_for_the_others() {
+    let now = Instant::now();
+    let mut limiter = Limiter::new(now);
+    for number in 0..=u32::try_from(LIMITER_KEYS).unwrap_or(u32::MAX) {
+        assert!(limiter.allow(numbered(number), now));
+    }
+    assert_eq!(limiter.buckets.len(), LIMITER_KEYS);
+    let further = (1..=40_u32)
+        .filter(|step| limiter.allow(numbered(u32::MAX - step), now))
+        .count();
+    assert_eq!(further, 29);
+    assert!(limiter.allow(numbered(0), now));
+}
+
+#[test]
+fn one_network_of_ipv6_counts_as_one_caller() {
+    let now = Instant::now();
+    let mut limiter = Limiter::new(now);
+    let near = |last: u16| IpAddr::from([0x2001, 0xdb8, 0, 1, 0, 0, 0, last]);
+    let allowed = (0..40).filter(|last| limiter.allow(near(*last), now)).count();
+    assert_eq!(allowed, 30);
+    assert!(limiter.allow(IpAddr::from([0x2001, 0xdb8, 0, 2, 0, 0, 0, 1]), now));
 }

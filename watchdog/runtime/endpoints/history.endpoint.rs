@@ -21,6 +21,7 @@ fn caller(peer: IpAddr, client: Option<&str>) -> IpAddr {
         return peer;
     }
     client
+        .map(|value| value.split_once('/').map_or(value, |(network, _)| network))
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(peer)
 }
@@ -93,8 +94,9 @@ fn answer(watch: &Watch, request: &Request) -> Answer {
 }
 
 pub fn serve(server: &Server, watch: &Watch, stop: &AtomicBool) {
-    let mut limiter = Limiter::default();
+    let mut limiter = Limiter::new(Instant::now());
     while !stop.load(Ordering::Relaxed) {
+        limiter.prune(Instant::now());
         let request = match server.recv_timeout(RECV_TIMEOUT) {
             Ok(Some(request)) => request,
             Ok(None) => continue,

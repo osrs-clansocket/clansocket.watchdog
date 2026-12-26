@@ -112,3 +112,12 @@ fn the_relay_names_the_caller_and_a_remote_peer_cannot() {
     assert_eq!(caller(relay, None), relay);
     assert_eq!(caller(visitor, Some("203.0.113.9")), visitor);
 }
+
+#[test]
+fn an_ipv6_visitor_is_counted_apart_from_the_relay() {
+    let relay = IpAddr::from([127, 0, 0, 1]);
+    let network = |fourth: u16| IpAddr::from([0x2001, 0xdb8, 1, fourth, 0, 0, 0, 0]);
+    assert_eq!(caller(relay, Some("2001:db8:1:2::/64")), network(2));
+    assert_eq!(caller(relay, Some("2001:db8:1:3::/64")), network(3));
+    assert_eq!(caller(relay, Some("/64")), relay);
+}
