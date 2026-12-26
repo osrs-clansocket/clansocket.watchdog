@@ -59,7 +59,9 @@ fn one_network_of_ipv6_counts_as_one_caller() {
     let now = Instant::now();
     let mut limiter = Limiter::new(now);
     let near = |last: u16| IpAddr::from([0x2001, 0xdb8, 0, 1, 0, 0, 0, last]);
-    let allowed = (0..40).filter(|last| limiter.allow(near(*last), now)).count();
+    let allowed = (0..40)
+        .filter(|last| limiter.allow(near(*last), now))
+        .count();
     assert_eq!(allowed, 30);
     assert!(limiter.allow(IpAddr::from([0x2001, 0xdb8, 0, 2, 0, 0, 0, 1]), now));
 }
