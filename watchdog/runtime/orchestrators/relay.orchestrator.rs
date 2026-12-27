@@ -29,8 +29,7 @@ pub fn run(watch: &Watch, probe: &CounterProbe, interval: Duration, stop: &Atomi
     let (open, started_at) = watch
         .store
         .lock()
-        .map(|s| (s.open_incidents(), s.started_at()))
-        .unwrap_or_default();
+        .map_or_default(|s| (s.open_incidents(), s.started_at()));
     let mut tracker = Tracker::resume(open, started_at);
     let mut reachable: Option<bool> = None;
 
