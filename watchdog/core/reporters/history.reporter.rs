@@ -80,3 +80,7 @@ fn days(samples: &[Sample], from: i64, now: i64) -> Vec<Day> {
 #[cfg(test)]
 #[path = "../tests/history.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/history.answer.test.rs"]
+mod answer_tests;

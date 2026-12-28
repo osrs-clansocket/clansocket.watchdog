@@ -117,3 +117,7 @@ impl Tracker {
 #[cfg(test)]
 #[path = "../tests/incident.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/incident.vocabulary.test.rs"]
+mod vocabulary_tests;
