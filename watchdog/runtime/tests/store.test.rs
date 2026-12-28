@@ -46,6 +46,78 @@ fn a_store_records_its_form_and_a_later_form_is_refused_by_name() -> Outcome {
 }
 
 #[test]
+fn an_incident_whose_write_fails_leaves_memory_as_the_disk_holds_it() -> Outcome {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("unwritten");
+    let mut store = Store::open(&dir)?;
+    let opened = Incident {
+        start_ms: 10 * SECOND_MS,
+        end_ms: None,
+        cause: Cause::Unreachable,
+    };
+    store.record_incident(opened, 10 * SECOND_MS)?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500))?;
+    let closed = Incident {
+        end_ms: Some(20 * SECOND_MS),
+        ..opened
+    };
+    let refused = store.record_incident(closed, 20 * SECOND_MS);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    assert!(refused.is_err(), "the write into a closed folder succeeded");
+    assert_eq!(store.open_incidents(), vec![opened]);
+    drop(store);
+    assert_eq!(Store::open(&dir)?.open_incidents(), vec![opened]);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn rows_a_stop_left_behind_a_fold_are_dropped_at_the_open_and_folded_once() -> Outcome {
+    let dir = scratch("refold");
+    drop(Store::open(&dir)?);
+    let folded: Vec<Sample> = (0..6)
+        .map(|i| Sample::up(i * 10 * SECOND_MS, &reading()))
+        .collect();
+    let bucket = series(&folded, 0, MINUTE_MS);
+    rewrite(&dir.join(MINUTE_FILE), &bucket)?;
+    let late = Sample::up(RAW_KEEP_MS + COMPACT_SLACK_MS + 2 * MINUTE_MS, &reading());
+    let mut left = folded.clone();
+    left.push(late);
+    rewrite(&dir.join(RAW_FILE), &left)?;
+    let mut store = Store::open(&dir)?;
+    assert_eq!(store.rows(), (1, 1, 0));
+    let on_disk: Vec<Sample> = read(&dir.join(RAW_FILE))?;
+    assert_eq!(on_disk, vec![late]);
+    store.append(Sample::up(
+        RAW_KEEP_MS + COMPACT_SLACK_MS + 3 * MINUTE_MS,
+        &reading(),
+    ))?;
+    let minute: Vec<Sample> = read(&dir.join(MINUTE_FILE))?;
+    assert_eq!(minute.first().map(|row| row.n), Some(6));
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn rows_behind_a_bucket_that_lies_ahead_of_the_clock_stay() -> Outcome {
+    let dir = scratch("ahead");
+    drop(Store::open(&dir)?);
+    let now = present_ms();
+    let ahead = series(&[Sample::up(now + 2 * DAY_MS, &reading())], 0, MINUTE_MS);
+    rewrite(&dir.join(MINUTE_FILE), &ahead)?;
+    let rows: Vec<Sample> = (0..3)
+        .map(|i| Sample::up(now - i * 10 * SECOND_MS, &reading()))
+        .collect();
+    rewrite(&dir.join(RAW_FILE), &rows)?;
+    let store = Store::open(&dir)?;
+    assert_eq!(store.rows(), (3, 1, 0));
+    let on_disk: Vec<Sample> = read(&dir.join(RAW_FILE))?;
+    assert_eq!(on_disk, rows);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn the_series_survives_a_restart() -> Outcome {
     let dir = scratch("restart");
     let mut store = Store::open(&dir)?;
@@ -64,7 +136,7 @@ fn the_series_survives_a_restart() -> Outcome {
 fn tiers_stay_within_their_bounds_over_ninety_days() -> Outcome {
     let dir = scratch("tiers");
     let mut store = Store::open(&dir)?;
-    let step = 30 * MINUTE_MS;
+    let step = 180 * MINUTE_MS;
     let end = 91 * DAY_MS;
     let mut t = 0;
     while t <= end {
@@ -80,7 +152,7 @@ fn tiers_stay_within_their_bounds_over_ninety_days() -> Outcome {
         "minute holds {minute} rows"
     );
     assert!(
-        ten <= per(HISTORY_KEEP_MS - MINUTE_KEEP_MS, TEN_MINUTES_MS)?,
+        ten <= per(HISTORY_KEEP_MS - MINUTE_KEEP_MS, step)?,
         "ten-minute holds {ten} rows"
     );
 
@@ -109,11 +181,12 @@ fn tiers_stay_within_their_bounds_over_ninety_days() -> Outcome {
 fn fill_a_full_store() -> Outcome {
     let dir = PathBuf::from(std::env::var("CLANSOCKET_WATCHDOG_BENCH_STORE")?);
     fs::create_dir_all(&dir)?;
-    let now = i64::try_from(
+    let clock = i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis(),
     )?;
+    let now = clock - clock.rem_euclid(TEN_MINUTES_MS);
     let tier = |from: i64, to: i64, step: i64| -> Vec<Sample> {
         (0..(to - from + step - 1) / step)
             .map(|i| Sample::up(from + i * step, &reading()))
@@ -137,12 +210,51 @@ fn fill_a_full_store() -> Outcome {
 }
 
 #[test]
-fn a_leftover_temp_file_is_removed_on_open() -> Outcome {
-    let dir = scratch("temp");
+fn a_leftover_of_a_stopped_write_is_removed_on_open_and_a_file_beside_it_stays() -> Outcome {
+    let dir = scratch("leftover");
     fs::create_dir_all(&dir)?;
-    fs::write(dir.join("raw.tmp"), b"half")?;
+    let leftover = dir.join(format!(".{RAW_FILE}.7.{}.partial", u32::MAX));
+    let beside = dir.join("note.txt");
+    fs::write(&leftover, b"half")?;
+    fs::write(&beside, b"kept")?;
     Store::open(&dir)?;
-    assert!(!dir.join("raw.tmp").exists());
+    assert!(!leftover.exists());
+    assert!(beside.exists());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_torn_last_line_is_dropped_and_a_torn_middle_line_fails_by_its_number() -> Outcome {
+    let dir = scratch("torn");
+    fs::create_dir_all(&dir)?;
+    let good = serde_json::to_string(&Sample::down(1))?;
+    fs::write(dir.join(RAW_FILE), format!("{good}\n{{\"t\":"))?;
+    assert_eq!(Store::open(&dir)?.samples(0, i64::MAX).len(), 1);
+
+    fs::write(dir.join(RAW_FILE), format!("{{\"t\":\n{good}\n"))?;
+    let refused = Store::open(&dir).err().ok_or("a torn middle line opened")?;
+    assert!(
+        refused.to_string().contains(&format!("{RAW_FILE}:1")),
+        "{refused}"
+    );
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_torn_tail_is_cut_by_the_next_sample_and_a_whole_one_without_its_break_stays() -> Outcome {
+    let dir = scratch("torn-append");
+    fs::create_dir_all(&dir)?;
+    let good = serde_json::to_string(&Sample::down(1))?;
+    for (tail, held) in [("\n{\"t\":", 1), ("", 1)] {
+        fs::write(dir.join(RAW_FILE), format!("{good}{tail}"))?;
+        let mut store = Store::open(&dir)?;
+        assert_eq!(store.samples(0, i64::MAX).len(), held);
+        store.append(Sample::down(2))?;
+        drop(store);
+        assert_eq!(Store::open(&dir)?.samples(0, i64::MAX).len(), held + 1);
+    }
     fs::remove_dir_all(dir)?;
     Ok(())
 }

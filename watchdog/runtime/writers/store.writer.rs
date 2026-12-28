@@ -1,10 +1,14 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use durability::{Rights, append_line, read_lines, replace, sweep};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::incident_types::Incident;
-use crate::line_writer::{TEMP_SUFFIX, append_line, read_lines, rewrite};
 use crate::sample_types::{Sample, series};
 
 pub const RAW_KEEP_MS: i64 = DAY_MS;
@@ -34,17 +38,16 @@ pub struct Store {
 impl Store {
     pub fn open(dir: &Path) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
+        let mut names = Vec::new();
         for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|ext| ext == TEMP_SUFFIX) {
-                fs::remove_file(path)?;
-            }
+            names.push(entry?.file_name().to_string_lossy().into_owned());
         }
+        sweep(dir, &names)?;
         let probe = dir.join(WRITE_PROBE);
         File::create(&probe)?;
         fs::remove_file(probe)?;
         let form_path = dir.join(FORM_FILE);
-        match read_lines::<u32>(&form_path)?.last().copied() {
+        match read::<u32>(&form_path)?.last().copied() {
             Some(form) if form > STORE_FORM => {
                 let state = format!(
                     "the store holds form {form}, and this revision reads forms up to {STORE_FORM}"
@@ -55,13 +58,17 @@ impl Store {
             _ => rewrite(&form_path, &[STORE_FORM])?,
         }
 
+        let now = present_ms();
+        let ten_minute: Vec<Sample> = read(&dir.join(TEN_MINUTE_FILE))?;
+        let minute = unfolded(&dir.join(MINUTE_FILE), &ten_minute, TEN_MINUTES_MS, now)?;
+        let raw = unfolded(&dir.join(RAW_FILE), &minute, MINUTE_MS, now)?;
         Ok(Self {
             dir: dir.to_path_buf(),
-            raw: read_lines(&dir.join(RAW_FILE))?,
-            minute: read_lines(&dir.join(MINUTE_FILE))?,
-            ten_minute: read_lines(&dir.join(TEN_MINUTE_FILE))?,
-            incidents: read_lines(&dir.join(INCIDENT_FILE))?,
-            started_at: read_lines::<i64>(&dir.join(START_FILE))?.last().copied(),
+            raw,
+            minute,
+            ten_minute,
+            incidents: read(&dir.join(INCIDENT_FILE))?,
+            started_at: read::<i64>(&dir.join(START_FILE))?.last().copied(),
         })
     }
 
@@ -79,7 +86,7 @@ impl Store {
     }
 
     pub fn append(&mut self, sample: Sample) -> io::Result<()> {
-        append_line(&self.dir.join(RAW_FILE), &sample)?;
+        add(&self.dir.join(RAW_FILE), &sample)?;
         self.raw.push(sample);
         self.compact(sample.t)
     }
@@ -99,25 +106,32 @@ impl Store {
             .first()
             .is_some_and(|s| s.t < horizon - COMPACT_SLACK_MS)
         {
-            self.ten_minute.retain(|s| s.t >= horizon);
-            rewrite(&self.dir.join(TEN_MINUTE_FILE), &self.ten_minute)?;
+            let kept: Vec<Sample> = self
+                .ten_minute
+                .iter()
+                .filter(|s| s.t >= horizon)
+                .copied()
+                .collect();
+            rewrite(&self.dir.join(TEN_MINUTE_FILE), &kept)?;
+            self.ten_minute = kept;
         }
         Ok(())
     }
 
     pub fn record_incident(&mut self, incident: Incident, now: i64) -> io::Result<()> {
-        match self
-            .incidents
+        let mut next = self.incidents.clone();
+        match next
             .iter_mut()
             .find(|i| i.start_ms == incident.start_ms && i.cause == incident.cause)
         {
             Some(held) => *held = incident,
-            None => self.incidents.push(incident),
+            None => next.push(incident),
         }
         let horizon = now - HISTORY_KEEP_MS;
-        self.incidents
-            .retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
-        rewrite(&self.dir.join(INCIDENT_FILE), &self.incidents)
+        next.retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
+        rewrite(&self.dir.join(INCIDENT_FILE), &next)?;
+        self.incidents = next;
+        Ok(())
     }
 
     pub fn open_incidents(&self) -> Vec<Incident> {
@@ -150,6 +164,49 @@ impl Store {
     }
 }
 
+fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
+    Ok(read_lines(path, |line| serde_json::from_str(line))?.lines)
+}
+
+fn present_ms() -> i64 {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+fn unfolded(path: &Path, coarser: &[Sample], bucket_ms: i64, now: i64) -> io::Result<Vec<Sample>> {
+    let rows: Vec<Sample> = read(path)?;
+    let covered = coarser.last().map(|last| last.t + bucket_ms);
+    let Some(covered) = covered.filter(|end| *end <= now) else {
+        return Ok(rows);
+    };
+    let kept: Vec<Sample> = rows.iter().filter(|s| s.t >= covered).copied().collect();
+    if kept.len() == rows.len() {
+        return Ok(rows);
+    }
+    rewrite(path, &kept)?;
+    Ok(kept)
+}
+
+fn add(path: &Path, sample: &Sample) -> io::Result<()> {
+    let line = serde_json::to_string(sample).map_err(io::Error::other)?;
+    append_line(path, &line, |held| {
+        serde_json::from_str::<Sample>(held).is_ok()
+    })?;
+    Ok(())
+}
+
+fn rewrite<T: Serialize>(path: &Path, values: &[T]) -> io::Result<()> {
+    let mut text = String::new();
+    for value in values {
+        text.push_str(&serde_json::to_string(value).map_err(io::Error::other)?);
+        text.push('\n');
+    }
+    replace(path, &text, Rights::Kept)?;
+    Ok(())
+}
+
 fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec<Sample>> {
     if tier
         .first()
@@ -173,7 +230,7 @@ fn append_folded(path: &Path, tier: &mut Vec<Sample>, folded: Vec<Sample>) -> io
             }
             _ => {
                 if !merged_tail {
-                    append_line(path, &sample)?;
+                    add(path, &sample)?;
                 }
                 tier.push(sample);
             }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::address_throttling::Limiter;
+use crate::address_throttling::{CALLERS, Limiter};
 use crate::history_reporter;
 use crate::history_types::Range;
 use crate::relay_orchestrator::{Watch, log, now_ms};
@@ -94,7 +94,7 @@ fn answer(watch: &Watch, request: &Request) -> Answer {
 }
 
 pub fn serve(server: &Server, watch: &Watch, stop: &AtomicBool) {
-    let mut limiter = Limiter::new(Instant::now());
+    let mut limiter = Limiter::new(CALLERS, Instant::now());
     while !stop.load(Ordering::Relaxed) {
         limiter.prune(Instant::now());
         let request = match server.recv_timeout(RECV_TIMEOUT) {

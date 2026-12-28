@@ -10,8 +10,8 @@ mod history_types;
 mod incident_rule;
 #[path = "../../core/types/incident.types.rs"]
 mod incident_types;
-#[path = "../writers/line.writer.rs"]
-mod line_writer;
+#[path = "../signals/process.signal.rs"]
+mod process_signal;
 #[path = "../orchestrators/relay.orchestrator.rs"]
 mod relay_orchestrator;
 #[path = "../readers/relay.reader.rs"]
@@ -21,7 +21,6 @@ mod sample_types;
 #[path = "../writers/store.writer.rs"]
 mod store_writer;
 
-use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
@@ -30,6 +29,9 @@ use std::thread;
 use std::time::Duration;
 
 use history_types::WatchdogFacts;
+use invocation::{
+    Command, Fault, Flag, Kind, Setting, Values, passed, read_arguments, read_settings,
+};
 use relay_orchestrator::{Watch, log, now_ms};
 use relay_reader::CounterProbe;
 use store_writer::Store;
@@ -38,6 +40,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELAY_VAR: &str = "CLANSOCKET_WATCHDOG_RELAY";
 const ADDR_VAR: &str = "CLANSOCKET_WATCHDOG_ADDR";
 const STORE_VAR: &str = "CLANSOCKET_WATCHDOG_STORE";
+const VERSION_FLAG: &str = "version";
+const CHECK_FLAG: &str = "check-config";
 const PROBE_INTERVAL: Duration = Duration::from_secs(10);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const EXIT_CONFIG: u8 = 2;
@@ -49,22 +53,53 @@ struct Config {
     store: PathBuf,
 }
 
-fn config() -> Result<Config, String> {
-    let read = |name: &str| {
-        env::var(name)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .ok_or(format!("{name} is required"))
+const fn switch(name: &'static str) -> Flag {
+    Flag {
+        name,
+        kind: Kind::Switch,
+        required: false,
+    }
+}
+
+const fn needed(name: &'static str) -> Setting {
+    Setting {
+        name,
+        required: true,
+        secret: false,
+    }
+}
+
+const COMMAND: Command = Command {
+    operands: &[],
+    flags: &[switch(VERSION_FLAG), switch(CHECK_FLAG)],
+    groups: &[],
+};
+const SETTINGS: [Setting; 3] = [needed(RELAY_VAR), needed(ADDR_VAR), needed(STORE_VAR)];
+
+fn arguments() -> Result<Values, Vec<String>> {
+    let words = passed().map_err(|fault| vec![fault.to_string()])?;
+    read_arguments(&COMMAND, &words).map_err(|faults| shown(&faults))
+}
+
+fn config() -> Result<Config, Vec<String>> {
+    let settings = read_settings(&SETTINGS).map_err(|faults| shown(&faults))?;
+    let text = |name: &str| {
+        let held = settings.text(name).map(str::to_string);
+        held.map_err(|fault| vec![fault.to_string()])
     };
-    let relay = read(RELAY_VAR)?;
+    let relay = text(RELAY_VAR)?;
     if !relay.starts_with("http://") && !relay.starts_with("https://") {
-        return Err(format!("{RELAY_VAR} must be an http or https URL"));
+        return Err(vec![format!("{RELAY_VAR} must be an http or https URL")]);
     }
     Ok(Config {
         relay,
-        addr: read(ADDR_VAR)?,
-        store: PathBuf::from(read(STORE_VAR)?),
+        addr: text(ADDR_VAR)?,
+        store: PathBuf::from(text(STORE_VAR)?),
     })
+}
+
+fn shown(faults: &[Fault]) -> Vec<String> {
+    faults.iter().map(ToString::to_string).collect()
 }
 
 fn fail(code: u8, subject: &str, state: &str) -> ExitCode {
@@ -72,26 +107,40 @@ fn fail(code: u8, subject: &str, state: &str) -> ExitCode {
     ExitCode::from(code)
 }
 
+fn refused(subject: &str, faults: &[String]) -> ExitCode {
+    for fault in faults {
+        log(subject, fault);
+    }
+    ExitCode::from(EXIT_CONFIG)
+}
+
+fn ready() {
+    let Some(socket) = std::env::var_os(process_signal::SOCKET_VAR) else {
+        return;
+    };
+    let socket = socket.to_string_lossy();
+    match process_signal::notify(&socket, process_signal::READY) {
+        Ok(()) => log("systemd", "ready after the first probe"),
+        Err(err) => log("systemd", &format!("notice failed: {err}")),
+    }
+}
+
 fn main() -> ExitCode {
-    let flag = env::args().nth(1);
-    if flag.as_deref() == Some("--version") {
+    let given = match arguments() {
+        Ok(given) => given,
+        Err(faults) => return refused("arguments", &faults),
+    };
+    if given.is_on(VERSION_FLAG) {
         println!("clansocket.watchdog {VERSION}");
         return ExitCode::SUCCESS;
     }
     let cfg = match config() {
         Ok(cfg) => cfg,
-        Err(err) => return fail(EXIT_CONFIG, "config", &err),
+        Err(faults) => return refused("config", &faults),
     };
-    if flag.as_deref() == Some("--check-config") {
+    if given.is_on(CHECK_FLAG) {
         println!("clansocket.watchdog: config: valid");
         return ExitCode::SUCCESS;
-    }
-    if let Some(other) = flag {
-        return fail(
-            EXIT_CONFIG,
-            "arguments",
-            &format!("unknown argument {other}"),
-        );
     }
 
     let store = match Store::open(&cfg.store) {
@@ -129,7 +178,9 @@ fn main() -> ExitCode {
     let prober = {
         let watch = Arc::clone(&watch);
         let stop = Arc::clone(&stop);
-        thread::spawn(move || relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop))
+        thread::spawn(move || {
+            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, ready);
+        })
     };
 
     log("server", &format!("listening on {}", cfg.addr));

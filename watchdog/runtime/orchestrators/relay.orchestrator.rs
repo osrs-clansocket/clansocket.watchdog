@@ -25,7 +25,14 @@ pub fn log(subject: &str, state: &str) {
     eprintln!("clansocket.watchdog: {subject}: {state}");
 }
 
-pub fn run(watch: &Watch, probe: &CounterProbe, interval: Duration, stop: &AtomicBool) {
+pub fn run(
+    watch: &Watch,
+    probe: &CounterProbe,
+    interval: Duration,
+    stop: &AtomicBool,
+    ready: impl FnOnce(),
+) {
+    let mut ready = Some(ready);
     let (open, started_at) = watch
         .store
         .lock()
@@ -73,6 +80,9 @@ pub fn run(watch: &Watch, probe: &CounterProbe, interval: Duration, stop: &Atomi
         if let Ok(mut facts) = watch.facts.lock() {
             facts.last_probe_ms = Some(now);
             facts.last_probe_ok = Some(ok);
+        }
+        if let Some(notice) = ready.take() {
+            notice();
         }
 
         let mut waited = Duration::ZERO;
