@@ -39,7 +39,10 @@ fn a_missing_an_empty_and_a_wrong_setting_are_each_refused_by_name() {
         assert!(none.contains(name), "{none}");
     }
     let empty = started(&[relay, (ADDR_VAR, ""), store]);
-    assert!(empty.contains("refused: ") && empty.contains(ADDR_VAR), "{empty}");
+    assert!(
+        empty.contains("refused: ") && empty.contains(ADDR_VAR),
+        "{empty}"
+    );
     assert!(!empty.contains(STORE_VAR), "{empty}");
     let wrong = started(&[(RELAY_VAR, "ftp://relay"), addr, store]);
     assert!(wrong.contains("must be an http or https URL"), "{wrong}");

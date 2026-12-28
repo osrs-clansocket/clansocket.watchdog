@@ -22,6 +22,8 @@ mod relay_orchestrator;
 mod relay_reader;
 #[path = "../../core/types/sample.types.rs"]
 mod sample_types;
+#[path = "../writers/sample.writer.rs"]
+mod sample_writer;
 #[path = "../writers/store.writer.rs"]
 mod store_writer;
 

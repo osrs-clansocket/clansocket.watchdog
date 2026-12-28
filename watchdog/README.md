@@ -34,7 +34,7 @@ CLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0
 
 ## Configuration
 
-`CLANSOCKET_WATCHDOG_RELAY` is the relay's base URL, `CLANSOCKET_WATCHDOG_ADDR` the address the history routes listen on, and `CLANSOCKET_WATCHDOG_STORE` the folder that holds the tiers. A missing or malformed variable exits with code 2, and a store the process cannot write exits with code 1.
+`CLANSOCKET_WATCHDOG_RELAY` is the relay's base URL, `CLANSOCKET_WATCHDOG_ADDR` the address the history routes listen on, and `CLANSOCKET_WATCHDOG_STORE` the folder that holds the tiers. A missing or malformed variable exits with code 2. A store the process cannot write exits with code 1, and so does a watchdog whose probe ends before its server.
 
 ## Dependencies
 

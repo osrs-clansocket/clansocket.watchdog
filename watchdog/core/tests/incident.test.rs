@@ -71,6 +71,18 @@ fn a_new_start_time_marks_a_restart() {
 }
 
 #[test]
+fn an_answer_is_slow_from_one_second_on() {
+    let answers = |latency| [up(1, latency), up(1, latency), up(1, latency)];
+    assert_eq!(run_script(&answers(999.0)), Vec::<Incident>::new());
+    let opened = Incident {
+        start_ms: 0,
+        end_ms: None,
+        cause: Cause::Slow,
+    };
+    assert_eq!(run_script(&answers(1_000.0)), vec![opened]);
+}
+
+#[test]
 fn slow_answers_open_a_slow_incident() {
     let changes = run_script(&[
         up(1, 5.0),

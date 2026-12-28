@@ -2,15 +2,14 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use durability::{Rights, append_line, read_lines, replace, sweep};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use durability::sweep;
 
 use crate::clock_reader::now_ms;
 use crate::clock_rule::Clock;
 use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::incident_types::Incident;
 use crate::sample_types::{Sample, series};
+use crate::sample_writer::{add, append_folded, read, rewrite, timed, unfolded};
 
 pub const RAW_KEEP_MS: i64 = DAY_MS;
 pub const MINUTE_KEEP_MS: i64 = 7 * DAY_MS;
@@ -64,7 +63,11 @@ impl Store {
         let ten_minute = timed(&dir.join(TEN_MINUTE_FILE))?;
         let minute = unfolded(&dir.join(MINUTE_FILE), &ten_minute, TEN_MINUTES_MS, now)?;
         let raw = unfolded(&dir.join(RAW_FILE), &minute, MINUTE_MS, now)?;
-        let times = raw.iter().chain(&minute).chain(&ten_minute).map(|row| row.t);
+        let times = raw
+            .iter()
+            .chain(&minute)
+            .chain(&ten_minute)
+            .map(|row| row.t);
         let newest = times.filter(|at| *at <= now).max();
         Ok(Self {
             clock: Clock::after(newest),
@@ -175,48 +178,6 @@ impl Store {
     }
 }
 
-fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
-    Ok(read_lines(path, |line| serde_json::from_str(line))?.lines)
-}
-
-fn timed(path: &Path) -> io::Result<Vec<Sample>> {
-    let mut rows: Vec<Sample> = read(path)?;
-    rows.sort_by_key(|row| row.t);
-    Ok(rows)
-}
-
-fn unfolded(path: &Path, coarser: &[Sample], bucket_ms: i64, now: i64) -> io::Result<Vec<Sample>> {
-    let rows = timed(path)?;
-    let mut ends = coarser.iter().rev().map(|row| row.t + bucket_ms);
-    let Some(covered) = ends.find(|end| *end <= now) else {
-        return Ok(rows);
-    };
-    let kept: Vec<Sample> = rows.iter().filter(|s| s.t >= covered).copied().collect();
-    if kept.len() == rows.len() {
-        return Ok(rows);
-    }
-    rewrite(path, &kept)?;
-    Ok(kept)
-}
-
-fn add(path: &Path, sample: &Sample) -> io::Result<()> {
-    let line = serde_json::to_string(sample).map_err(io::Error::other)?;
-    append_line(path, &line, |held| {
-        serde_json::from_str::<Sample>(held).is_ok()
-    })?;
-    Ok(())
-}
-
-fn rewrite<T: Serialize>(path: &Path, values: &[T]) -> io::Result<()> {
-    let mut text = String::new();
-    for value in values {
-        text.push_str(&serde_json::to_string(value).map_err(io::Error::other)?);
-        text.push('\n');
-    }
-    replace(path, &text, Rights::Kept)?;
-    Ok(())
-}
-
 fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec<Sample>> {
     if tier
         .first()
@@ -230,29 +191,14 @@ fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec
     Some(series(&older, 0, bucket_ms))
 }
 
-fn append_folded(path: &Path, tier: &mut Vec<Sample>, folded: Vec<Sample>) -> io::Result<()> {
-    let mut is_merged = false;
-    for sample in folded {
-        let at = tier.partition_point(|row| row.t < sample.t);
-        match tier.get_mut(at) {
-            Some(held) if held.t == sample.t => {
-                held.merge(&sample);
-                is_merged = true;
-            }
-            _ => {
-                if !is_merged {
-                    add(path, &sample)?;
-                }
-                tier.insert(at, sample);
-            }
-        }
-    }
-    if is_merged {
-        rewrite(path, tier)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 #[path = "../tests/store.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/store.clock.test.rs"]
+mod clock_tests;
+
+#[cfg(test)]
+#[path = "../tests/store.incident.test.rs"]
+mod incident_tests;
