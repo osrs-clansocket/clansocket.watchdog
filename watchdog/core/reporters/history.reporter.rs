@@ -1,5 +1,5 @@
 use crate::history_types::{
-    DAY_MS, Day, History, IncidentReport, Peaks, Range, SCHEMA, WatchdogFacts,
+    DAY_MS, Day, History, IncidentReport, Peaks, Range, SCHEMA, Span, WatchdogFacts,
 };
 use crate::incident_types::Incident;
 use crate::sample_types::{Sample, series};
@@ -21,16 +21,27 @@ pub fn history(samples: &[Sample], range: Range, now: i64, watchdog: WatchdogFac
     }
 }
 
-pub fn incidents(incidents: Vec<Incident>, watchdog: WatchdogFacts) -> IncidentReport {
+pub fn incidents(
+    incidents: Vec<Incident>,
+    samples: &[Sample],
+    now: i64,
+    watchdog: WatchdogFacts,
+) -> IncidentReport {
+    let span = |range: Range| Span {
+        range,
+        uptime: uptime(samples.iter().filter(|s| s.t >= now - range.span_ms())),
+    };
     IncidentReport {
         schema: SCHEMA,
         incidents,
+        ranges: Range::ALL.map(span).to_vec(),
+        days: days(samples, now - Range::Quarter.span_ms(), now),
         watchdog,
     }
 }
 
-fn uptime(samples: &[Sample]) -> Option<f64> {
-    let (n, up) = samples.iter().fold((0.0, 0.0), |(n, up), s| {
+fn uptime<'a>(samples: impl IntoIterator<Item = &'a Sample>) -> Option<f64> {
+    let (n, up) = samples.into_iter().fold((0.0, 0.0), |(n, up), s| {
         (n + f64::from(s.n), up + f64::from(s.n_up))
     });
     if n <= 0.0 {
@@ -56,14 +67,10 @@ fn days(samples: &[Sample], from: i64, now: i64) -> Vec<Day> {
     let mut start = first;
     while start <= now {
         let end = start + DAY_MS;
-        let inside: Vec<Sample> = samples
-            .iter()
-            .filter(|s| s.t >= start && s.t < end)
-            .copied()
-            .collect();
+        let inside = samples.iter().filter(|s| s.t >= start && s.t < end);
         out.push(Day {
             start_ms: start,
-            uptime: uptime(&inside),
+            uptime: uptime(inside),
         });
         start = end;
     }

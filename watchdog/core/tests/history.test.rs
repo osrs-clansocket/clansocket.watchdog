@@ -38,6 +38,31 @@ fn a_day_with_no_samples_has_no_uptime() {
 }
 
 #[test]
+fn each_range_counts_the_samples_inside_it_alone() {
+    let now = 90 * DAY_MS;
+    let up = |days: i64| Sample::up(now - days * DAY_MS, &Reading::default());
+    let samples = [
+        up(95),
+        up(40),
+        up(10),
+        Sample::down(now - 3 * DAY_MS),
+        up(0),
+    ];
+    let report = incidents(Vec::new(), &samples, now, facts(None));
+    let told: Vec<_> = report.ranges.iter().map(|s| (s.range, s.uptime)).collect();
+    let expected = [
+        (Range::Day, Some(1.0)),
+        (Range::Week, Some(1.0 / 2.0)),
+        (Range::Month, Some(2.0 / 3.0)),
+        (Range::Quarter, Some(3.0 / 4.0)),
+    ];
+    assert_eq!(told, expected);
+    assert_eq!(report.days.len(), 91);
+    assert_eq!(report.days[87].uptime, Some(0.0));
+    assert_eq!(report.days[88].uptime, None);
+}
+
+#[test]
 fn range_parses_only_the_four_spans() {
     assert_eq!(Range::parse("7d"), Some(Range::Week));
     assert_eq!(Range::parse("1y"), None);
@@ -130,10 +155,10 @@ fn both_answers_have_the_declared_fields_and_no_other() -> Outcome<()> {
         end_ms,
         cause: Cause::Slow,
     };
-    let told = written(
-        &serde_json::to_value(incidents(vec![incident(Some(2))], probed))?,
-        &serde_json::to_value(incidents(vec![incident(None)], facts(None)))?,
-    );
+    let kept = [Sample::up(-89 * DAY_MS, &Reading::default()), sample];
+    let full = incidents(vec![incident(Some(2))], &kept, DAY_MS, probed);
+    let bare = incidents(vec![incident(None)], &[], DAY_MS, facts(None));
+    let told = written(&serde_json::to_value(full)?, &serde_json::to_value(bare)?);
     assert_eq!(told, declared("/v1/incidents")?);
     Ok(())
 }

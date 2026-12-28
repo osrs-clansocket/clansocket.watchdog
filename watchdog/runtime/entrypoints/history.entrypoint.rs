@@ -152,11 +152,15 @@ fn main() -> Exit {
         println!("clansocket.watchdog {VERSION}");
         return Exit::Passed;
     }
+    begun(given.is_on(CHECK_FLAG))
+}
+
+fn begun(is_checked: bool) -> Exit {
     let cfg = match config() {
         Ok(cfg) => cfg,
         Err(faults) => return refused("config", &faults),
     };
-    if given.is_on(CHECK_FLAG) {
+    if is_checked {
         println!("clansocket.watchdog: config: valid");
         return Exit::Passed;
     }

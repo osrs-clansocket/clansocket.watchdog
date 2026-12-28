@@ -91,7 +91,14 @@ fn answer(watch: &Watch, request: &Request) -> Answer {
             }
             None => status(400),
         },
-        INCIDENTS_PATH => json(&history_reporter::incidents(store.incidents(), facts)),
+        INCIDENTS_PATH => {
+            let Ok(now) = now_ms() else {
+                return status(503);
+            };
+            let samples = store.samples(now - Range::Quarter.span_ms(), now);
+            let listed = store.incidents();
+            json(&history_reporter::incidents(listed, &samples, now, facts))
+        }
         _ => status(404),
     }
 }

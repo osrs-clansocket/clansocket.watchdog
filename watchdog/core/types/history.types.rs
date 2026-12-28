@@ -23,6 +23,8 @@ pub enum Range {
 }
 
 impl Range {
+    pub const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Quarter];
+
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "24h" => Some(Self::Day),
@@ -61,6 +63,13 @@ pub struct Day {
     pub uptime: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Span {
+    pub range: Range,
+    pub uptime: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchdogFacts {
@@ -89,5 +98,7 @@ pub struct History {
 pub struct IncidentReport {
     pub schema: u32,
     pub incidents: Vec<Incident>,
+    pub ranges: Vec<Span>,
+    pub days: Vec<Day>,
     pub watchdog: WatchdogFacts,
 }
