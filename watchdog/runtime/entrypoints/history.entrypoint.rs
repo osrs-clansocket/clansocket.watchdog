@@ -51,9 +51,10 @@ struct Config {
     relay: String,
     addr: String,
     store: PathBuf,
+    notice: Option<String>,
 }
 
-const fn switch(name: &'static str) -> Flag {
+const fn switch(name: &'static str) -> Flag<'static> {
     Flag {
         name,
         kind: Kind::Switch,
@@ -74,9 +75,14 @@ const COMMAND: Command = Command {
     flags: &[switch(VERSION_FLAG), switch(CHECK_FLAG)],
     groups: &[],
 };
-const SETTINGS: [Setting; 3] = [needed(RELAY_VAR), needed(ADDR_VAR), needed(STORE_VAR)];
+const NOTICE: Setting = Setting {
+    name: process_signal::SOCKET_VAR,
+    required: false,
+    secret: false,
+};
+const SETTINGS: [Setting; 4] = [needed(RELAY_VAR), needed(ADDR_VAR), needed(STORE_VAR), NOTICE];
 
-fn arguments() -> Result<Values, Vec<String>> {
+fn arguments() -> Result<Values<'static>, Vec<String>> {
     let words = passed().map_err(|fault| vec![fault.to_string()])?;
     read_arguments(&COMMAND, &words).map_err(|faults| shown(&faults))
 }
@@ -95,6 +101,7 @@ fn config() -> Result<Config, Vec<String>> {
         relay,
         addr: text(ADDR_VAR)?,
         store: PathBuf::from(text(STORE_VAR)?),
+        notice: settings.text(process_signal::SOCKET_VAR).ok().map(str::to_string),
     })
 }
 
@@ -114,12 +121,11 @@ fn refused(subject: &str, faults: &[String]) -> ExitCode {
     ExitCode::from(EXIT_CONFIG)
 }
 
-fn ready() {
-    let Some(socket) = std::env::var_os(process_signal::SOCKET_VAR) else {
+fn ready(socket: Option<&str>) {
+    let Some(socket) = socket else {
         return;
     };
-    let socket = socket.to_string_lossy();
-    match process_signal::notify(&socket, process_signal::READY) {
+    match process_signal::notify(socket, process_signal::READY) {
         Ok(()) => log("systemd", "ready after the first probe"),
         Err(err) => log("systemd", &format!("notice failed: {err}")),
     }
@@ -175,11 +181,13 @@ fn main() -> ExitCode {
         }),
     });
     let probe = CounterProbe::new(&cfg.relay, PROBE_TIMEOUT);
+    let notice = cfg.notice.clone();
     let prober = {
         let watch = Arc::clone(&watch);
         let stop = Arc::clone(&stop);
         thread::spawn(move || {
-            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, ready);
+            let noticed = || ready(notice.as_deref());
+            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, noticed);
         })
     };
 
