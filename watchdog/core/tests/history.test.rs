@@ -65,8 +65,6 @@ fn range_parses_only_the_four_spans() {
     assert_eq!(Range::parse("1y"), None);
 }
 
-
-
 pub(super) fn facts(last_probe: Option<(i64, bool)>) -> WatchdogFacts {
     WatchdogFacts {
         version: "1.0.0",
