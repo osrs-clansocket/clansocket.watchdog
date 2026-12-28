@@ -17,24 +17,52 @@ fn sample_round_trips_through_json() -> Result<(), serde_json::Error> {
 
 #[test]
 fn merge_weights_figures_by_reachable_samples() {
-    let mut a = Sample::up(
-        0,
-        &Reading {
-            plugins: 2.0,
-            ..Reading::default()
-        },
-    );
-    a.merge(&Sample::up(
-        10,
-        &Reading {
-            plugins: 4.0,
-            ..Reading::default()
-        },
-    ));
-    a.merge(&Sample::down(20));
-    assert_eq!((a.n, a.n_up), (3, 2));
-    assert!((a.plugins - 3.0).abs() < f64::EPSILON);
-    assert!((a.plugins_max - 4.0).abs() < f64::EPSILON);
+    let first = Reading {
+        latency_ms: 8.0,
+        started_at_ms: 42,
+        plugins: 2.0,
+        streams: 12.0,
+        consumers: 6.0,
+        events_in: 10.0,
+        events_out: 20.0,
+        bytes_in: 30.0,
+        bytes_out: 40.0,
+        ping_ms: Some(100.0),
+    };
+    let second = Reading {
+        latency_ms: 16.0,
+        plugins: 4.0,
+        streams: 4.0,
+        consumers: 8.0,
+        events_in: 30.0,
+        events_out: 60.0,
+        bytes_in: 50.0,
+        bytes_out: 80.0,
+        ping_ms: None,
+        ..first
+    };
+    let mut folded = Sample::up(0, &first);
+    folded.merge(&Sample::up(10, &second));
+    folded.merge(&Sample::down(20));
+    let expected = Sample {
+        t: 0,
+        n: 3,
+        n_up: 2,
+        latency_ms: 12.0,
+        plugins: 3.0,
+        plugins_max: 4.0,
+        streams: 8.0,
+        streams_max: 12.0,
+        consumers: 7.0,
+        consumers_max: 8.0,
+        events_in: 20.0,
+        events_out: 40.0,
+        bytes_in: 40.0,
+        bytes_out: 60.0,
+        ping_ms: 100.0,
+        n_ping: 1,
+    };
+    assert_eq!(folded, expected);
 }
 
 #[test]

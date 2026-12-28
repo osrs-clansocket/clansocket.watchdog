@@ -24,9 +24,19 @@ fn fake_relay(body: &'static str) -> Result<String, Failure> {
 #[test]
 fn a_live_relay_reads_with_a_missing_ping() -> Outcome {
     let reading = CounterProbe::new(&fake_relay(STATS)?, Duration::from_secs(2)).read()?;
-    assert_eq!(reading.started_at_ms, 42);
-    assert!((reading.plugins - 3.0).abs() < f64::EPSILON);
-    assert_eq!(reading.ping_ms, None);
+    let told = Reading {
+        latency_ms: reading.latency_ms,
+        started_at_ms: 42,
+        plugins: 3.0,
+        streams: 2.0,
+        consumers: 1.0,
+        events_in: 4.5,
+        events_out: 9.0,
+        bytes_in: 100.0,
+        bytes_out: 200.0,
+        ping_ms: None,
+    };
+    assert_eq!(reading, told);
     Ok(())
 }
 
