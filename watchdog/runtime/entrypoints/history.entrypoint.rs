@@ -1,5 +1,9 @@
 #[path = "../throttling/address.throttling.rs"]
 mod address_throttling;
+#[path = "../readers/clock.reader.rs"]
+mod clock_reader;
+#[path = "../../core/rules/clock.rule.rs"]
+mod clock_rule;
 #[path = "../endpoints/history.endpoint.rs"]
 mod history_endpoint;
 #[path = "../../core/reporters/history.reporter.rs"]
@@ -22,17 +26,17 @@ mod sample_types;
 mod store_writer;
 
 use std::path::PathBuf;
-use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use clock_reader::now_ms;
 use history_types::WatchdogFacts;
 use invocation::{
-    Command, Fault, Flag, Kind, Setting, Values, passed, read_arguments, read_settings,
+    Command, Exit, Fault, Flag, Kind, Setting, Values, passed, read_arguments, read_settings,
 };
-use relay_orchestrator::{Watch, log, now_ms};
+use relay_orchestrator::{Watch, log};
 use relay_reader::CounterProbe;
 use store_writer::Store;
 
@@ -44,8 +48,6 @@ const VERSION_FLAG: &str = "version";
 const CHECK_FLAG: &str = "check-config";
 const PROBE_INTERVAL: Duration = Duration::from_secs(10);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-const EXIT_CONFIG: u8 = 2;
-const EXIT_RUNTIME: u8 = 1;
 
 struct Config {
     relay: String,
@@ -80,7 +82,12 @@ const NOTICE: Setting = Setting {
     required: false,
     secret: false,
 };
-const SETTINGS: [Setting; 4] = [needed(RELAY_VAR), needed(ADDR_VAR), needed(STORE_VAR), NOTICE];
+const SETTINGS: [Setting; 4] = [
+    needed(RELAY_VAR),
+    needed(ADDR_VAR),
+    needed(STORE_VAR),
+    NOTICE,
+];
 
 fn arguments() -> Result<Values<'static>, Vec<String>> {
     let words = passed().map_err(|fault| vec![fault.to_string()])?;
@@ -101,7 +108,10 @@ fn config() -> Result<Config, Vec<String>> {
         relay,
         addr: text(ADDR_VAR)?,
         store: PathBuf::from(text(STORE_VAR)?),
-        notice: settings.text(process_signal::SOCKET_VAR).ok().map(str::to_string),
+        notice: settings
+            .text(process_signal::SOCKET_VAR)
+            .ok()
+            .map(str::to_string),
     })
 }
 
@@ -109,16 +119,16 @@ fn shown(faults: &[Fault]) -> Vec<String> {
     faults.iter().map(ToString::to_string).collect()
 }
 
-fn fail(code: u8, subject: &str, state: &str) -> ExitCode {
+fn fail(subject: &str, state: &str) -> Exit {
     log(subject, state);
-    ExitCode::from(code)
+    Exit::Broken
 }
 
-fn refused(subject: &str, faults: &[String]) -> ExitCode {
+fn refused(subject: &str, faults: &[String]) -> Exit {
     for fault in faults {
         log(subject, fault);
     }
-    ExitCode::from(EXIT_CONFIG)
+    Exit::Refused
 }
 
 fn ready(socket: Option<&str>) {
@@ -131,14 +141,14 @@ fn ready(socket: Option<&str>) {
     }
 }
 
-fn main() -> ExitCode {
+fn main() -> Exit {
     let given = match arguments() {
         Ok(given) => given,
         Err(faults) => return refused("arguments", &faults),
     };
     if given.is_on(VERSION_FLAG) {
         println!("clansocket.watchdog {VERSION}");
-        return ExitCode::SUCCESS;
+        return Exit::Passed;
     }
     let cfg = match config() {
         Ok(cfg) => cfg,
@@ -146,28 +156,29 @@ fn main() -> ExitCode {
     };
     if given.is_on(CHECK_FLAG) {
         println!("clansocket.watchdog: config: valid");
-        return ExitCode::SUCCESS;
+        return Exit::Passed;
     }
 
     let store = match Store::open(&cfg.store) {
         Ok(store) => store,
         Err(err) => {
-            return fail(
-                EXIT_RUNTIME,
-                "store",
-                &format!("{}: {err}", cfg.store.display()),
-            );
+            return fail("store", &format!("{}: {err}", cfg.store.display()));
         }
     };
     let server = match tiny_http::Server::http(&cfg.addr) {
         Ok(server) => server,
-        Err(err) => return fail(EXIT_RUNTIME, "server", &format!("{}: {err}", cfg.addr)),
+        Err(err) => return fail("server", &format!("{}: {err}", cfg.addr)),
+    };
+
+    let started_at_ms = match now_ms() {
+        Ok(now) => now,
+        Err(err) => return fail("clock", &err.to_string()),
     };
 
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         if let Err(err) = signal_hook::flag::register(signal, Arc::clone(&stop)) {
-            return fail(EXIT_RUNTIME, "signals", &err.to_string());
+            return fail("signals", &err.to_string());
         }
     }
 
@@ -175,7 +186,7 @@ fn main() -> ExitCode {
         store: Mutex::new(store),
         facts: Mutex::new(WatchdogFacts {
             version: VERSION,
-            started_at_ms: now_ms(),
+            started_at_ms,
             last_probe_ms: None,
             last_probe_ok: None,
         }),
@@ -187,15 +198,20 @@ fn main() -> ExitCode {
         let stop = Arc::clone(&stop);
         thread::spawn(move || {
             let noticed = || ready(notice.as_deref());
-            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, noticed);
+            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, noticed)
         })
     };
 
     log("server", &format!("listening on {}", cfg.addr));
     history_endpoint::serve(&server, &watch, &stop);
-    if prober.join().is_err() {
-        return fail(EXIT_RUNTIME, "probe", "the probe thread panicked");
+    let ended = prober.join().unwrap_or(Err("the probe thread panicked"));
+    if let Err(reason) = ended {
+        return fail("probe", reason);
     }
     log("server", "stopped");
-    ExitCode::SUCCESS
+    Exit::Passed
 }
+
+#[cfg(test)]
+#[path = "../tests/setting.test.rs"]
+mod tests;

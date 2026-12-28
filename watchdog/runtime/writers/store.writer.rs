@@ -1,12 +1,13 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use durability::{Rights, append_line, read_lines, replace, sweep};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::clock_reader::now_ms;
+use crate::clock_rule::Clock;
 use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::incident_types::Incident;
 use crate::sample_types::{Sample, series};
@@ -27,6 +28,7 @@ pub const STORE_FORM: u32 = 1;
 const WRITE_PROBE: &str = ".write-probe";
 
 pub struct Store {
+    clock: Clock,
     dir: PathBuf,
     raw: Vec<Sample>,
     minute: Vec<Sample>,
@@ -58,11 +60,14 @@ impl Store {
             _ => rewrite(&form_path, &[STORE_FORM])?,
         }
 
-        let now = present_ms();
-        let ten_minute: Vec<Sample> = read(&dir.join(TEN_MINUTE_FILE))?;
+        let now = now_ms()?;
+        let ten_minute = timed(&dir.join(TEN_MINUTE_FILE))?;
         let minute = unfolded(&dir.join(MINUTE_FILE), &ten_minute, TEN_MINUTES_MS, now)?;
         let raw = unfolded(&dir.join(RAW_FILE), &minute, MINUTE_MS, now)?;
+        let times = raw.iter().chain(&minute).chain(&ten_minute).map(|row| row.t);
+        let newest = times.filter(|at| *at <= now).max();
         Ok(Self {
+            clock: Clock::after(newest),
             dir: dir.to_path_buf(),
             raw,
             minute,
@@ -87,8 +92,12 @@ impl Store {
 
     pub fn append(&mut self, sample: Sample) -> io::Result<()> {
         add(&self.dir.join(RAW_FILE), &sample)?;
-        self.raw.push(sample);
-        self.compact(sample.t)
+        let at = self.raw.partition_point(|row| row.t <= sample.t);
+        self.raw.insert(at, sample);
+        if self.clock.settles(sample.t) {
+            return self.compact(sample.t);
+        }
+        Ok(())
     }
 
     fn compact(&mut self, now: i64) -> io::Result<()> {
@@ -127,8 +136,10 @@ impl Store {
             Some(held) => *held = incident,
             None => next.push(incident),
         }
-        let horizon = now - HISTORY_KEEP_MS;
-        next.retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
+        if self.clock.is_settled() {
+            let horizon = now - HISTORY_KEEP_MS;
+            next.retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
+        }
         rewrite(&self.dir.join(INCIDENT_FILE), &next)?;
         self.incidents = next;
         Ok(())
@@ -168,17 +179,16 @@ fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
     Ok(read_lines(path, |line| serde_json::from_str(line))?.lines)
 }
 
-fn present_ms() -> i64 {
-    let since = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+fn timed(path: &Path) -> io::Result<Vec<Sample>> {
+    let mut rows: Vec<Sample> = read(path)?;
+    rows.sort_by_key(|row| row.t);
+    Ok(rows)
 }
 
 fn unfolded(path: &Path, coarser: &[Sample], bucket_ms: i64, now: i64) -> io::Result<Vec<Sample>> {
-    let rows: Vec<Sample> = read(path)?;
-    let covered = coarser.last().map(|last| last.t + bucket_ms);
-    let Some(covered) = covered.filter(|end| *end <= now) else {
+    let rows = timed(path)?;
+    let mut ends = coarser.iter().rev().map(|row| row.t + bucket_ms);
+    let Some(covered) = ends.find(|end| *end <= now) else {
         return Ok(rows);
     };
     let kept: Vec<Sample> = rows.iter().filter(|s| s.t >= covered).copied().collect();
@@ -221,22 +231,23 @@ fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec
 }
 
 fn append_folded(path: &Path, tier: &mut Vec<Sample>, folded: Vec<Sample>) -> io::Result<()> {
-    let mut merged_tail = false;
+    let mut is_merged = false;
     for sample in folded {
-        match tier.last_mut() {
-            Some(last) if last.t == sample.t => {
-                last.merge(&sample);
-                merged_tail = true;
+        let at = tier.partition_point(|row| row.t < sample.t);
+        match tier.get_mut(at) {
+            Some(held) if held.t == sample.t => {
+                held.merge(&sample);
+                is_merged = true;
             }
             _ => {
-                if !merged_tail {
+                if !is_merged {
                     add(path, &sample)?;
                 }
-                tier.push(sample);
+                tier.insert(at, sample);
             }
         }
     }
-    if merged_tail {
+    if is_merged {
         rewrite(path, tier)?;
     }
     Ok(())

@@ -6,9 +6,10 @@ use serde::Serialize;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::address_throttling::{CALLERS, Limiter};
+use crate::clock_reader::now_ms;
 use crate::history_reporter;
 use crate::history_types::Range;
-use crate::relay_orchestrator::{Watch, log, now_ms};
+use crate::relay_orchestrator::{Watch, log};
 
 const RECV_TIMEOUT: Duration = Duration::from_millis(250);
 const HISTORY_PATH: &str = "/v1/history";
@@ -82,7 +83,9 @@ fn answer(watch: &Watch, request: &Request) -> Answer {
     match path {
         HISTORY_PATH => match range_of(url) {
             Some(range) => {
-                let now = now_ms();
+                let Ok(now) = now_ms() else {
+                    return status(503);
+                };
                 let samples = store.samples(now - range.span_ms(), now);
                 json(&history_reporter::history(&samples, range, now, facts))
             }

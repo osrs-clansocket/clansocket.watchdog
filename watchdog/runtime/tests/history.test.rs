@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::history_types::WatchdogFacts;
+use crate::relay_orchestrator::run;
+use crate::relay_reader::CounterProbe;
 use crate::sample_types::Sample;
 use crate::store_writer::Store;
 
@@ -26,14 +28,14 @@ fn the_client_header_is_the_one_the_relay_declares() -> Outcome {
     Ok(())
 }
 
-fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::PathBuf)> {
+fn watched(name: &str) -> Outcome<(Arc<Watch>, std::path::PathBuf)> {
     let dir = std::env::temp_dir().join(format!(
         "clansocket.watchdog-listener-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
     let mut store = Store::open(&dir)?;
-    let now = now_ms();
+    let now = now_ms()?;
     store.append(Sample::down(now - 20_000))?;
     let watch = Arc::new(Watch {
         store: Mutex::new(store),
@@ -44,6 +46,42 @@ fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::Pat
             last_probe_ok: Some(false),
         }),
     });
+    Ok((watch, dir))
+}
+
+fn broken<T: Send>(lock: &Mutex<T>) {
+    let ended = thread::scope(|scope| {
+        let holder = scope.spawn(|| {
+            let _held = lock.lock();
+            panic!("a planted stop beside a held lock");
+        });
+        holder.join().is_err()
+    });
+    assert!(ended && lock.is_poisoned());
+}
+
+#[test]
+fn a_lock_a_stopped_thread_held_ends_the_watch_and_the_server() -> Outcome {
+    let probe = CounterProbe::new("http://127.0.0.1:1", Duration::from_secs(1));
+    let interval = Duration::from_secs(60);
+    for (name, holds_the_store) in [("store", true), ("facts", false)] {
+        let (watch, dir) = watched(name)?;
+        if holds_the_store {
+            broken(&watch.store);
+        } else {
+            broken(&watch.facts);
+        }
+        let stop = AtomicBool::new(false);
+        let ended = run(&watch, &probe, interval, &stop, || {});
+        assert!(ended.is_err_and(|reason| reason.contains(name)));
+        assert!(stop.load(Ordering::Relaxed));
+        std::fs::remove_dir_all(dir)?;
+    }
+    Ok(())
+}
+
+fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::PathBuf)> {
+    let (watch, dir) = watched(name)?;
     let server = Server::http("127.0.0.1:0")?;
     let addr = server
         .server_addr()
@@ -91,6 +129,10 @@ fn the_routes_answer_while_the_relay_is_down() -> Outcome {
         400
     );
     assert_eq!(status_of(&agent, &format!("{base}/v1/other")), 404);
+    match agent.post(format!("{base}{HISTORY_PATH}")).send_empty() {
+        Err(ureq::Error::StatusCode(code)) => assert_eq!(code, 405),
+        other => panic!("taken: {other:?}"),
+    }
     stop.store(true, Ordering::Relaxed);
     std::fs::remove_dir_all(dir)?;
     Ok(())
