@@ -4,6 +4,7 @@ use std::os::unix::net::{SocketAddr, UnixDatagram};
 
 pub const SOCKET_VAR: &str = "NOTIFY_SOCKET";
 pub const READY: &str = "READY=1";
+pub const ALIVE: &str = "WATCHDOG=1";
 const ABSTRACT: char = '@';
 
 pub fn notify(socket: &str, state: &str) -> io::Result<()> {

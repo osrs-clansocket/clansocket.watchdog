@@ -1,11 +1,31 @@
 use std::net::TcpListener;
 use std::process::Command;
 
-use super::{ADDR_VAR, RELAY_VAR, STORE_VAR, begun, config};
+use super::{ADDR_VAR, PROBE_INTERVAL, PROBE_TIMEOUT, RELAY_VAR, STORE_VAR, begun, config};
 
 const CHILD: &str = "tests::a_start_of_its_own_tells_its_faults";
 const ENDING: &str = "tests::a_start_of_its_own_tells_its_ending";
 const MARK: &str = "WATCHDOG_SETTING_CHILD";
+const UNIT: &str = "../deploy/systemd/clansocket.watchdog.service.template";
+
+fn patience_of(unit: &str) -> Option<u64> {
+    let line = unit
+        .lines()
+        .find_map(|line| line.strip_prefix("WatchdogSec="))?;
+    line.parse().ok()
+}
+
+#[test]
+fn the_service_manager_waits_longer_than_two_slow_rounds() -> Result<(), Box<dyn std::error::Error>>
+{
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(UNIT);
+    let patience =
+        patience_of(&std::fs::read_to_string(place)?).ok_or("the unit names no limit")?;
+    let round = PROBE_INTERVAL + PROBE_TIMEOUT;
+    assert!(patience > 2 * round.as_secs(), "{patience}");
+    assert_eq!(patience_of("[Service]\nRestart=on-failure\n"), None);
+    Ok(())
+}
 
 #[test]
 fn a_start_of_its_own_tells_its_faults() {

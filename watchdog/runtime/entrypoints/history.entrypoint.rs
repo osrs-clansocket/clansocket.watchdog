@@ -137,13 +137,14 @@ fn refused(subject: &str, faults: &[String]) -> Exit {
     Exit::Refused
 }
 
-fn ready(socket: Option<&str>) {
+fn told(socket: Option<&str>, state: &str) {
     let Some(socket) = socket else {
         return;
     };
-    match process_signal::notify(socket, process_signal::READY) {
-        Ok(()) => log("systemd", "ready after the first probe"),
-        Err(err) => log("systemd", &format!("notice failed: {err}")),
+    match process_signal::notify(socket, state) {
+        Ok(()) if state == process_signal::READY => log("systemd", "ready after the first probe"),
+        Ok(()) => {}
+        Err(err) => log("systemd", &format!("notice {state} failed: {err}")),
     }
 }
 
@@ -207,8 +208,8 @@ fn begun(is_checked: bool) -> Exit {
         let watch = Arc::clone(&watch);
         let stop = Arc::clone(&stop);
         thread::spawn(move || {
-            let noticed = || ready(notice.as_deref());
-            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, noticed)
+            let told = |state: &str| told(notice.as_deref(), state);
+            relay_orchestrator::run(&watch, &probe, PROBE_INTERVAL, &stop, told)
         })
     };
 

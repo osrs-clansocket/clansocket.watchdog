@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::clock_reader::now_ms;
 use crate::history_types::WatchdogFacts;
 use crate::incident_rule::{Observation, Tracker};
+use crate::process_signal::{ALIVE, READY};
 use crate::relay_reader::CounterProbe;
 use crate::store_writer::Store;
 
@@ -98,10 +99,10 @@ pub fn run(
     probe: &CounterProbe,
     interval: Duration,
     stop: &AtomicBool,
-    ready: impl FnOnce(),
+    mut told: impl FnMut(&str),
 ) -> Result<(), &'static str> {
     let _ending = Ending(stop);
-    let mut ready = Some(ready);
+    let mut is_ready = false;
     let held = watch.store.lock().map_err(|_| STORE_BROKEN)?;
     let (open, started_at) = (held.open_incidents(), held.started_at());
     drop(held);
@@ -118,8 +119,9 @@ pub fn run(
             Ok(now) => {
                 is_timed = true;
                 round.taken(now)?;
-                if let Some(notice) = ready.take() {
-                    notice();
+                if !is_ready {
+                    is_ready = true;
+                    told(READY);
                 }
             }
             Err(err) if is_timed => {
@@ -131,6 +133,7 @@ pub fn run(
             }
             Err(_) => {}
         }
+        told(ALIVE);
 
         let mut waited = Duration::ZERO;
         while waited < interval && !stop.load(Ordering::Relaxed) {
@@ -141,3 +144,7 @@ pub fn run(
     log("probe", "stopped");
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/relay.notice.test.rs"]
+mod notice_tests;

@@ -72,7 +72,7 @@ fn a_lock_a_stopped_thread_held_ends_the_watch_and_the_server() -> Outcome {
             broken(&watch.facts);
         }
         let stop = AtomicBool::new(false);
-        let ended = run(&watch, &probe, interval, &stop, || {});
+        let ended = run(&watch, &probe, interval, &stop, |_| {});
         assert!(ended.is_err_and(|reason| reason.contains(name)));
         assert!(stop.load(Ordering::Relaxed));
         std::fs::remove_dir_all(dir)?;
@@ -112,7 +112,7 @@ fn a_relay_that_starts_again_under_the_watch_keeps_its_former_counts() -> Outcom
     let stop = AtomicBool::new(false);
     let probe = CounterProbe::new(&format!("http://{place}"), Duration::from_secs(2));
     thread::scope(|scope| {
-        let watching = scope.spawn(|| run(&watch, &probe, Duration::from_millis(1), &stop, || {}));
+        let watching = scope.spawn(|| run(&watch, &probe, Duration::from_millis(1), &stop, |_| {}));
         for body in answers {
             if let Ok(Some(request)) = relay.recv_timeout(Duration::from_secs(5)) {
                 let _ = request.respond(Response::from_string(body));
