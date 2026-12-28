@@ -14,6 +14,7 @@ use crate::relay_orchestrator::{Watch, log};
 const RECV_TIMEOUT: Duration = Duration::from_millis(250);
 const HISTORY_PATH: &str = "/v1/history";
 const INCIDENTS_PATH: &str = "/v1/incidents";
+const TOTALS_PATH: &str = "/v1/totals";
 const RANGE_PARAM: &str = "range=";
 const CLIENT_HEADER: &str = "X-Clansocket-Client";
 
@@ -99,6 +100,10 @@ fn answer(watch: &Watch, request: &Request) -> Answer {
             let listed = store.incidents();
             json(&history_reporter::incidents(listed, &samples, now, facts))
         }
+        TOTALS_PATH => match store.tally() {
+            Some(tally) => json(&history_reporter::totals(tally, facts)),
+            None => status(503),
+        },
         _ => status(404),
     }
 }

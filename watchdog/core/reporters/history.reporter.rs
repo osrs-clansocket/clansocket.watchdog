@@ -1,5 +1,6 @@
+use crate::figure_types::Tally;
 use crate::history_types::{
-    DAY_MS, Day, History, IncidentReport, Peaks, Range, SCHEMA, Span, WatchdogFacts,
+    DAY_MS, Day, History, IncidentReport, Peaks, Range, SCHEMA, Span, TotalReport, WatchdogFacts,
 };
 use crate::incident_types::Incident;
 use crate::sample_types::{Sample, series};
@@ -36,6 +37,14 @@ pub fn incidents(
         incidents,
         ranges: Range::ALL.map(span).to_vec(),
         days: days(samples, now - Range::Quarter.span_ms(), now),
+        watchdog,
+    }
+}
+
+pub fn totals(tally: Tally, watchdog: WatchdogFacts) -> TotalReport {
+    TotalReport {
+        schema: SCHEMA,
+        tally,
         watchdog,
     }
 }

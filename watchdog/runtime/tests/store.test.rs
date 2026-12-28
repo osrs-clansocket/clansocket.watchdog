@@ -87,6 +87,28 @@ fn the_series_survives_a_restart() -> Outcome {
 }
 
 #[test]
+fn the_totals_go_on_over_a_restart_of_the_relay_and_of_the_watchdog() -> Outcome {
+    let dir = scratch("totals");
+    let counts = |accepted: u64| {
+        let totals = serde_json::json!({"eventsAccepted": accepted});
+        Counts::read(&totals, &totals, &serde_json::json!({"loot": accepted}))
+    };
+    let mut store = Store::open(&dir)?;
+    assert_eq!(store.tally(), None);
+    store.record_counts(1, counts(5))?;
+    store.record_counts(1, counts(9))?;
+    let mut store = Store::open(&dir)?;
+    store.record_counts(2, counts(4))?;
+    let mut store = Store::open(&dir)?;
+    store.record_counts(2, counts(6))?;
+    let held = Store::open(&dir)?.tally().ok_or("no tally was kept")?;
+    assert_eq!((held.since_ms, held.started_at_ms), (1, 2));
+    assert_eq!((held.earlier, held.current), (counts(9), counts(6)));
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn tiers_stay_within_their_bounds_over_ninety_days() -> Outcome {
     let dir = scratch("tiers");
     let mut store = Store::open(&dir)?;

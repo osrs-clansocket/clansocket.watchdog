@@ -70,7 +70,7 @@ fn declared(path: &str) -> Outcome<Shape> {
 }
 
 #[test]
-fn both_answers_have_the_declared_fields_and_no_other() -> Outcome<()> {
+fn every_answer_has_the_declared_fields_and_no_other() -> Outcome<()> {
     let probed = facts(Some((2, true)));
     let sample = Sample::up(1, &Reading::default());
     let told = written(
@@ -88,6 +88,12 @@ fn both_answers_have_the_declared_fields_and_no_other() -> Outcome<()> {
     let bare = incidents(vec![incident(None)], &[], DAY_MS, facts(None));
     let told = written(&serde_json::to_value(full)?, &serde_json::to_value(bare)?);
     assert_eq!(told, declared("/v1/incidents")?);
+    let tally = Tally::begun(1, crate::figure_types::Counts::default());
+    let told = written(
+        &serde_json::to_value(totals(tally.clone(), facts(Some((2, true)))))?,
+        &serde_json::to_value(totals(tally, facts(None)))?,
+    );
+    assert_eq!(told, declared("/v1/totals")?);
     Ok(())
 }
 

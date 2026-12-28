@@ -23,7 +23,9 @@ fn fake_relay(body: &'static str) -> Result<String, Failure> {
 
 #[test]
 fn a_live_relay_reads_with_a_missing_ping() -> Outcome {
-    let reading = CounterProbe::new(&fake_relay(STATS)?, Duration::from_secs(2)).read()?;
+    let probe = CounterProbe::new(&fake_relay(STATS)?, Duration::from_secs(2));
+    let (reading, counts) = probe.read()?;
+    assert_eq!(counts, Counts::default());
     let told = Reading {
         latency_ms: reading.latency_ms,
         started_at_ms: 42,
@@ -57,8 +59,10 @@ fn a_sample_keeps_no_name_the_relay_sends() -> Outcome {
         3,
         "the planted body carries every probe string"
     );
-    let reading = CounterProbe::new(&fake_relay(LEAKY_STATS)?, Duration::from_secs(2)).read()?;
-    let stored = serde_json::to_string(&crate::sample_types::Sample::up(1, &reading))?;
+    let probe = CounterProbe::new(&fake_relay(LEAKY_STATS)?, Duration::from_secs(2));
+    let (reading, counts) = probe.read()?;
+    let sample = serde_json::to_string(&crate::sample_types::Sample::up(1, &reading))?;
+    let stored = format!("{sample}{}", serde_json::to_string(&counts)?);
     assert_eq!(
         leaks(&stored),
         Vec::<&str>::new(),

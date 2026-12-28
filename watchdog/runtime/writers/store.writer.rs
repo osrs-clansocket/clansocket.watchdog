@@ -6,6 +6,7 @@ use durability::sweep;
 
 use crate::clock_reader::now_ms;
 use crate::clock_rule::Clock;
+use crate::figure_types::{Counts, Tally};
 use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::incident_types::Incident;
 use crate::sample_types::{Sample, series};
@@ -22,6 +23,7 @@ const MINUTE_FILE: &str = "minute.ndjson";
 const TEN_MINUTE_FILE: &str = "ten-minute.ndjson";
 const INCIDENT_FILE: &str = "incidents.ndjson";
 const START_FILE: &str = "start.ndjson";
+const TALLY_FILE: &str = "totals.ndjson";
 const FORM_FILE: &str = "form.ndjson";
 pub const STORE_FORM: u32 = 1;
 const WRITE_PROBE: &str = ".write-probe";
@@ -34,6 +36,7 @@ pub struct Store {
     ten_minute: Vec<Sample>,
     incidents: Vec<Incident>,
     started_at: Option<i64>,
+    tally: Option<Tally>,
 }
 
 impl Store {
@@ -77,6 +80,7 @@ impl Store {
             ten_minute,
             incidents: read(&dir.join(INCIDENT_FILE))?,
             started_at: read::<i64>(&dir.join(START_FILE))?.last().copied(),
+            tally: read::<Tally>(&dir.join(TALLY_FILE))?.pop(),
         })
     }
 
@@ -90,6 +94,25 @@ impl Store {
         }
         rewrite(&self.dir.join(START_FILE), &[started_at])?;
         self.started_at = Some(started_at);
+        Ok(())
+    }
+
+    pub fn tally(&self) -> Option<Tally> {
+        self.tally.clone()
+    }
+
+    pub fn record_counts(&mut self, started_at: i64, counts: Counts) -> io::Result<()> {
+        let next = match self.tally.clone() {
+            Some(mut held) => {
+                held.take(started_at, counts);
+                held
+            }
+            None => Tally::begun(started_at, counts),
+        };
+        if self.tally.as_ref() != Some(&next) {
+            rewrite(&self.dir.join(TALLY_FILE), std::slice::from_ref(&next))?;
+            self.tally = Some(next);
+        }
         Ok(())
     }
 

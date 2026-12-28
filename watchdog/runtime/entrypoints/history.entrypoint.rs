@@ -4,6 +4,10 @@ mod address_throttling;
 mod clock_reader;
 #[path = "../../core/rules/clock.rule.rs"]
 mod clock_rule;
+#[path = "../../core/rules/figure.rule.rs"]
+mod figure_rule;
+#[path = "../../core/types/figure.types.rs"]
+mod figure_types;
 #[path = "../endpoints/history.endpoint.rs"]
 mod history_endpoint;
 #[path = "../../core/reporters/history.reporter.rs"]

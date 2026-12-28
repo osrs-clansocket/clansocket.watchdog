@@ -80,7 +80,64 @@ fn a_lock_a_stopped_thread_held_ends_the_watch_and_the_server() -> Outcome {
     Ok(())
 }
 
-fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::PathBuf)> {
+fn told(started: i64, accepted: u64) -> String {
+    let live = [
+        "pluginsOnline",
+        "streamsOpen",
+        "consumersOnline",
+        "eventsInPerSecond",
+        "eventsOutPerSecond",
+        "bytesInPerSecond",
+        "bytesOutPerSecond",
+    ];
+    let live: serde_json::Map<String, serde_json::Value> = live
+        .into_iter()
+        .map(|name| (name.to_owned(), 0.into()))
+        .collect();
+    serde_json::json!({
+        "relay": {"startedAtMs": started},
+        "live": live,
+        "latency": {"pluginPingP50Ms": null},
+        "totals": {"eventsAccepted": accepted},
+    })
+    .to_string()
+}
+
+#[test]
+fn a_relay_that_starts_again_under_the_watch_keeps_its_former_counts() -> Outcome {
+    let relay = Server::http("127.0.0.1:0")?;
+    let place = relay.server_addr().to_ip().ok_or("no address")?;
+    let answers = [told(1, 5), told(1, 9), told(2, 4)];
+    let (watch, dir) = watched("restarted")?;
+    let stop = AtomicBool::new(false);
+    let probe = CounterProbe::new(&format!("http://{place}"), Duration::from_secs(2));
+    thread::scope(|scope| {
+        let watching = scope.spawn(|| run(&watch, &probe, Duration::from_millis(1), &stop, || {}));
+        for body in answers {
+            if let Ok(Some(request)) = relay.recv_timeout(Duration::from_secs(5)) {
+                let _ = request.respond(Response::from_string(body));
+            }
+        }
+        let _ = relay.recv_timeout(Duration::from_secs(5));
+        stop.store(true, Ordering::Relaxed);
+        drop(relay);
+        watching.join().is_ok()
+    });
+    let kept = Store::open(&dir)?.tally().ok_or("no tally was kept")?;
+    let count = |counts: &crate::figure_types::Counts| counts.totals.get("eventsAccepted").cloned();
+    let one = |number| Some(crate::figure_types::Count::One(number));
+    assert_eq!((kept.since_ms, kept.started_at_ms), (1, 2));
+    assert_eq!(
+        (count(&kept.earlier), count(&kept.current)),
+        (one(9), one(4))
+    );
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+type Served = (String, Arc<Watch>, Arc<AtomicBool>, std::path::PathBuf);
+
+fn serve_scratch(name: &str) -> Outcome<Served> {
     let (watch, dir) = watched(name)?;
     let server = Server::http("127.0.0.1:0")?;
     let addr = server
@@ -89,8 +146,9 @@ fn serve_scratch(name: &str) -> Outcome<(String, Arc<AtomicBool>, std::path::Pat
         .ok_or("the server has no address")?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
-    thread::spawn(move || serve(&server, &watch, &flag));
-    Ok((format!("http://{addr}"), stop, dir))
+    let seen = Arc::clone(&watch);
+    thread::spawn(move || serve(&server, &seen, &flag));
+    Ok((format!("http://{addr}"), watch, stop, dir))
 }
 
 fn status_of(agent: &ureq::Agent, url: &str) -> u16 {
@@ -103,7 +161,7 @@ fn status_of(agent: &ureq::Agent, url: &str) -> u16 {
 
 #[test]
 fn the_routes_answer_while_the_relay_is_down() -> Outcome {
-    let (base, stop, dir) = serve_scratch("routes")?;
+    let (base, watch, stop, dir) = serve_scratch("routes")?;
     let agent = ureq::Agent::new_with_defaults();
 
     let history: serde_json::Value = agent
@@ -129,6 +187,26 @@ fn the_routes_answer_while_the_relay_is_down() -> Outcome {
         400
     );
     assert_eq!(status_of(&agent, &format!("{base}/v1/other")), 404);
+    assert_eq!(status_of(&agent, &format!("{base}{TOTALS_PATH}")), 503);
+    let counts = |accepted: u64| {
+        let totals = serde_json::json!({"eventsAccepted": accepted});
+        crate::figure_types::Counts::read(&totals, &totals, &totals)
+    };
+    let mut store = watch.store.lock().map_err(|_| "the store is held")?;
+    store.record_counts(1, counts(5))?;
+    store.record_counts(2, counts(3))?;
+    drop(store);
+    let totals: serde_json::Value = agent
+        .get(format!("{base}{TOTALS_PATH}"))
+        .call()?
+        .body_mut()
+        .read_json()?;
+    assert_eq!(
+        (&totals["sinceMs"], &totals["startedAtMs"]),
+        (&1.into(), &2.into())
+    );
+    assert_eq!(totals["earlier"]["totals"]["eventsAccepted"], 5);
+    assert_eq!(totals["current"]["totals"]["eventsAccepted"], 3);
     match agent.post(format!("{base}{HISTORY_PATH}")).send_empty() {
         Err(ureq::Error::StatusCode(code)) => assert_eq!(code, 405),
         other => panic!("taken: {other:?}"),

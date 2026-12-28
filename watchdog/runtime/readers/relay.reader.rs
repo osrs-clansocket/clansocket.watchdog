@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::Value;
 
+use crate::figure_types::Counts;
 use crate::sample_types::Reading;
 
 const STATS_PATH: &str = "/v1/stats";
@@ -12,6 +14,12 @@ struct Stats {
     relay: Relay,
     live: Live,
     latency: Latency,
+    #[serde(default)]
+    totals: Value,
+    #[serde(default)]
+    health: Value,
+    #[serde(default)]
+    mix: Value,
 }
 
 #[derive(Deserialize)]
@@ -55,7 +63,7 @@ impl CounterProbe {
         }
     }
 
-    pub fn read(&self) -> Result<Reading, String> {
+    pub fn read(&self) -> Result<(Reading, Counts), String> {
         let started = Instant::now();
         let stats: Stats = self
             .agent
@@ -65,7 +73,8 @@ impl CounterProbe {
             .body_mut()
             .read_json()
             .map_err(|err| err.to_string())?;
-        Ok(Reading {
+        let counts = Counts::read(&stats.totals, &stats.health, &stats.mix);
+        let reading = Reading {
             latency_ms: started.elapsed().as_secs_f64() * 1_000.0,
             started_at_ms: stats.relay.started_at_ms,
             plugins: stats.live.plugins_online,
@@ -76,7 +85,8 @@ impl CounterProbe {
             bytes_in: stats.live.bytes_in_per_second,
             bytes_out: stats.live.bytes_out_per_second,
             ping_ms: stats.latency.plugin_ping_p50_ms,
-        })
+        };
+        Ok((reading, counts))
     }
 }
 

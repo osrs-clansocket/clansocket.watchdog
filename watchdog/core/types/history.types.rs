@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::figure_types::Tally;
 use crate::incident_types::Incident;
 use crate::sample_types::Sample;
 
@@ -90,6 +91,15 @@ pub struct History {
     pub peaks: Peaks,
     pub samples: Vec<Sample>,
     pub days: Vec<Day>,
+    pub watchdog: WatchdogFacts,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotalReport {
+    pub schema: u32,
+    #[serde(flatten)]
+    pub tally: Tally,
     pub watchdog: WatchdogFacts,
 }
 

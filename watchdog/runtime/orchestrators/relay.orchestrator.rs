@@ -56,7 +56,10 @@ struct Round<'a> {
 
 impl Round<'_> {
     fn taken(&mut self, now: i64) -> Result<(), &'static str> {
-        let result = self.probe.read();
+        let (result, counts) = match self.probe.read() {
+            Ok((reading, counts)) => (Ok(reading), Some((reading.started_at_ms, counts))),
+            Err(err) => (Err(err), None),
+        };
         let ok = result.is_ok();
         if self.reachable != Some(ok) {
             match &result {
@@ -68,6 +71,11 @@ impl Round<'_> {
         let observation = self.tracker.observe(now, &result);
         let mut store = self.watch.store.lock().map_err(|_| STORE_BROKEN)?;
         kept(&mut store, now, &observation, self.tracker.started_at());
+        if let Some((started_at, counts)) = counts
+            && let Err(err) = store.record_counts(started_at, counts)
+        {
+            log("store", &format!("totals write failed: {err}"));
+        }
         drop(store);
         let mut facts = self.watch.facts.lock().map_err(|_| FACTS_BROKEN)?;
         facts.last_probe_ms = Some(now);
