@@ -17,11 +17,13 @@ cargo test --locked --workspace
 cargo build --locked --profile watchdog
 ```
 
+## Privacy
+
+A stored sample holds figures of the whole relay. It names no clan, no player and no account.
+
 ## Contribute
 
-This repository is a copy, written from the project's own workspace. An accepted change is made there and arrives here with the next copy. Open an issue or a pull request here to propose one.
-
-The repository [clansocket](https://github.com/osrs-clansocket/clansocket) fetches this one together with the other parts of ClanSocket.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report a bug or propose a change, and [SECURITY.md](SECURITY.md) how to report a weakness in private. The [workspace](https://github.com/osrs-clansocket/clansocket) fetches this repository with the other parts of ClanSocket.
 
 ## Licence
 
