@@ -40,6 +40,7 @@ pub use crate::readers::line::Record;
 pub use crate::readers::line::read as read_lines;
 pub use crate::resolvers::lock::Holder;
 pub use crate::resolvers::lock::holder;
+pub use crate::resolvers::lock::reaches;
 pub use crate::types::fault::Fault;
 pub use crate::writers::file::Rights;
 pub use crate::writers::file::replace;

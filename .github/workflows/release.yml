@@ -21,18 +21,13 @@ jobs:
           persist-credentials: false
       - name: build and test
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64
-          rustup target add x86_64-pc-windows-gnu
           cargo test --locked --workspace
           cargo build --locked --profile watchdog
-          cargo build --locked --profile watchdog --target x86_64-pc-windows-gnu
       - name: collect the files
         env:
           FILES: "target/watchdog/watchdog"
           ARCHIVE: "clansocket.watchdog-0.2.0-linux-x86_64.tar.gz"
-          WINDOWS_FILES: "target/x86_64-pc-windows-gnu/watchdog/watchdog.exe"
-          WINDOWS_ARCHIVE: "clansocket.watchdog-0.2.0-windows-x86_64.zip"
+          CROSSED: ""
         run: |
           mkdir -p target/licences target/collected target/release-files
           if [ -f Cargo.lock ]; then cargo vendor --locked target/licences/rust >/dev/null; fi
@@ -43,40 +38,61 @@ jobs:
           fi
           cp LICENSE target/collected/
           (cd target/licences && find . -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'unlicense*' \) -exec cp --parents -t ../collected {} +)
-          if [ -n "$WINDOWS_ARCHIVE" ]; then
-            cp -r target/collected target/windows-files
-            cp $WINDOWS_FILES target/windows-files/
-            (cd target/windows-files && zip -qr "../release-files/$WINDOWS_ARCHIVE" .)
-          fi
+          cp -r target/collected target/programs
+          if [ -n "$CROSSED" ]; then cp $CROSSED target/programs/; fi
+          tar -C target/programs -czf target/programs.tar.gz .
           cp $FILES target/collected/
           tar -C target/collected -czf "target/release-files/$ARCHIVE" .
-          (cd target/release-files && sha256sum -- * >../SHA256SUMS && mv ../SHA256SUMS .)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: release-files
+          name: release-files-linux
           path: target/release-files
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: programs
+          path: target/programs.tar.gz
           if-no-files-found: error
   windows:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
+    env:
+      FILES: "target/watchdog/watchdog.exe"
+      ARCHIVE: "clansocket.watchdog-0.2.0-windows-x86_64.zip"
+      RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: release-files
-          path: release-files
+          name: programs
+          path: packed
+      - name: build and pack
+        run: |
+          (cargo build --locked --profile watchdog -p watchdog)
+          mkdir -p programs release-files
+          tar -C programs -xzf packed/programs.tar.gz
+          if [ -n "$FILES" ]; then cp $FILES programs/; fi
+          (cd programs && 7z a -tzip "../release-files/$ARCHIVE" . >../packed.txt)
       - name: start the programs
         run: |
-          7z x -oprograms release-files/*.zip >unpacked.txt
           cd programs
           export CLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:18797 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:18798 CLANSOCKET_WATCHDOG_STORE=store
           ./watchdog.exe --version
           ./watchdog.exe &
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS "http://127.0.0.1:18798/v1/history?range=24h"
           kill %1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-files-windows
+          path: release-files
+          if-no-files-found: error
   release:
     needs: [build, windows]
     if: github.ref == 'refs/heads/main'
@@ -87,8 +103,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: release-files
+          pattern: release-files-*
           path: release-files
+          merge-multiple: true
       - name: release a new version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,4 +116,5 @@ jobs:
             echo "$VERSION is released already"
             exit 0
           fi
-          gh release create "$VERSION" release-files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
+          (cd release-files && sha256sum -- * >../SHA256SUMS)
+          gh release create "$VERSION" release-files/* SHA256SUMS -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
