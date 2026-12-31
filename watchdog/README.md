@@ -20,11 +20,11 @@
 
 ## Install
 
+`Cargo.toml` declares the crate `watchdog` and its one binary. The Cargo workspace one folder up pins its dependencies, holds its lint table and builds it with the profile `watchdog`. `cargo build --profile watchdog -p watchdog` writes `target/watchdog/watchdog` there, and `cargo test -p watchdog` checks it.
 
 ## Quick start
 
-```sh EXAMPLE: Run the watchdog against a local relay
-cd watchdog
+```sh EXAMPLE: Run the watchdog from this folder against a local relay
 CLANSOCKET_WATCHDOG_RELAY=http://127.0.0.1:8787 CLANSOCKET_WATCHDOG_ADDR=127.0.0.1:8788 CLANSOCKET_WATCHDOG_STORE=/tmp/clansocket.watchdog cargo run --release
 ```
 
