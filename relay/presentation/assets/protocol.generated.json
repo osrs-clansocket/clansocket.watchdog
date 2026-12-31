@@ -2554,6 +2554,10 @@
         {
           "word": "grant_revoked",
           "text": "Grant revoked"
+        },
+        {
+          "word": "grant_expired",
+          "text": "Grant expired"
         }
       ]
     },

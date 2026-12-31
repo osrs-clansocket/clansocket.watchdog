@@ -7,15 +7,14 @@ use durability::sweep;
 use crate::clock_reader::now_ms;
 use crate::clock_rule::Clock;
 use crate::figure_types::{Counts, Tally};
-use crate::history_types::{DAY_MS, HOUR_MS, MINUTE_MS};
+use crate::history_types::{DAY_MS, MINUTE_MS};
 use crate::incident_types::Incident;
-use crate::sample_types::{Sample, series};
-use crate::sample_writer::{add, append_folded, read, rewrite, timed, unfolded};
+use crate::sample_types::Sample;
+use crate::sample_writer::{COMPACT_SLACK_MS, add, fold_older, read, rewrite, timed, unfolded};
 
 pub const RAW_KEEP_MS: i64 = DAY_MS;
 pub const MINUTE_KEEP_MS: i64 = 7 * DAY_MS;
 pub const HISTORY_KEEP_MS: i64 = 90 * DAY_MS;
-pub const COMPACT_SLACK_MS: i64 = HOUR_MS;
 pub const TEN_MINUTES_MS: i64 = 10 * MINUTE_MS;
 
 pub const RAW_FILE: &str = "raw.ndjson";
@@ -35,6 +34,7 @@ pub struct Store {
     minute: Vec<Sample>,
     ten_minute: Vec<Sample>,
     incidents: Vec<Incident>,
+    unwritten: Vec<(Incident, i64)>,
     started_at: Option<i64>,
     tally: Option<Tally>,
 }
@@ -79,6 +79,7 @@ impl Store {
             minute,
             ten_minute,
             incidents: read(&dir.join(INCIDENT_FILE))?,
+            unwritten: Vec::new(),
             started_at: read::<i64>(&dir.join(START_FILE))?.last().copied(),
             tally: read::<Tally>(&dir.join(TALLY_FILE))?.pop(),
         })
@@ -120,6 +121,7 @@ impl Store {
         add(&self.dir.join(RAW_FILE), &sample)?;
         let at = self.raw.partition_point(|row| row.t <= sample.t);
         self.raw.insert(at, sample);
+        self.write_incidents()?;
         if self.clock.settles(sample.t) {
             return self.compact(sample.t);
         }
@@ -127,12 +129,18 @@ impl Store {
     }
 
     fn compact(&mut self, now: i64) -> io::Result<()> {
-        if let Some(moved) = fold_older(&mut self.raw, now - RAW_KEEP_MS, MINUTE_MS) {
-            append_folded(&self.dir.join(MINUTE_FILE), &mut self.minute, moved)?;
+        let raw_cutoff = now - RAW_KEEP_MS;
+        if let Some((raw, minute)) = fold_older(&self.raw, &self.minute, raw_cutoff, MINUTE_MS) {
+            rewrite(&self.dir.join(MINUTE_FILE), &minute)?;
+            (self.raw, self.minute) = (raw, minute);
             rewrite(&self.dir.join(RAW_FILE), &self.raw)?;
         }
-        if let Some(moved) = fold_older(&mut self.minute, now - MINUTE_KEEP_MS, TEN_MINUTES_MS) {
-            append_folded(&self.dir.join(TEN_MINUTE_FILE), &mut self.ten_minute, moved)?;
+        let cutoff = now - MINUTE_KEEP_MS;
+        if let Some((minute, ten)) =
+            fold_older(&self.minute, &self.ten_minute, cutoff, TEN_MINUTES_MS)
+        {
+            rewrite(&self.dir.join(TEN_MINUTE_FILE), &ten)?;
+            (self.minute, self.ten_minute) = (minute, ten);
             rewrite(&self.dir.join(MINUTE_FILE), &self.minute)?;
         }
         let horizon = now - HISTORY_KEEP_MS;
@@ -154,7 +162,25 @@ impl Store {
     }
 
     pub fn record_incident(&mut self, incident: Incident, now: i64) -> io::Result<()> {
+        self.unwritten.push((incident, now));
+        self.write_incidents()
+    }
+
+    fn write_incidents(&mut self) -> io::Result<()> {
+        if self.unwritten.is_empty() {
+            return Ok(());
+        }
         let mut next = self.incidents.clone();
+        for (incident, now) in &self.unwritten {
+            self.place_incident(&mut next, *incident, *now);
+        }
+        rewrite(&self.dir.join(INCIDENT_FILE), &next)?;
+        self.incidents = next;
+        self.unwritten.clear();
+        Ok(())
+    }
+
+    fn place_incident(&self, next: &mut Vec<Incident>, incident: Incident, now: i64) {
         match next
             .iter_mut()
             .find(|i| i.start_ms == incident.start_ms && i.cause == incident.cause)
@@ -166,9 +192,6 @@ impl Store {
             let horizon = now - HISTORY_KEEP_MS;
             next.retain(|i| i.end_ms.is_none_or(|end| end >= horizon));
         }
-        rewrite(&self.dir.join(INCIDENT_FILE), &next)?;
-        self.incidents = next;
-        Ok(())
     }
 
     pub fn open_incidents(&self) -> Vec<Incident> {
@@ -199,19 +222,6 @@ impl Store {
     pub fn rows(&self) -> (usize, usize, usize) {
         (self.raw.len(), self.minute.len(), self.ten_minute.len())
     }
-}
-
-fn fold_older(tier: &mut Vec<Sample>, cutoff: i64, bucket_ms: i64) -> Option<Vec<Sample>> {
-    if tier
-        .first()
-        .is_none_or(|s| s.t >= cutoff - COMPACT_SLACK_MS)
-    {
-        return None;
-    }
-    let edge = cutoff - cutoff.rem_euclid(bucket_ms);
-    let split = tier.partition_point(|s| s.t < edge);
-    let older: Vec<Sample> = tier.drain(..split).collect();
-    Some(series(&older, 0, bucket_ms))
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use std::error::Error;
 
 use crate::clock_reader::now_ms;
 use crate::history_types::SECOND_MS;
-use crate::sample_types::Reading;
+use crate::sample_types::{Reading, series};
 
 pub type Outcome = Result<(), Box<dyn Error>>;
 

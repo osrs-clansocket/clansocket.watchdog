@@ -1,23 +1,23 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use crate::readers::line::BREAK;
 use crate::resolvers::lock::{CLAIMS, reaches};
 use crate::types::fault::Fault;
-use crate::writers::file::{OWNER, flushed};
+use crate::writers::file::{OWNER, flushed, restricted};
 
 pub(crate) const BLOCK: usize = 4096;
 
 fn claimed(path: &Path) -> io::Result<Option<File>> {
     for _ in 0..CLAIMS {
-        let file = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        restricted(&mut options, OWNER);
+        let file = options
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .mode(OWNER)
             .open(path)?;
         file.lock()?;
         if reaches(path, &file)? {

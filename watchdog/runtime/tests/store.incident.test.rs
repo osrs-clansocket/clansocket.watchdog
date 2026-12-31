@@ -1,12 +1,12 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use super::Store;
 use super::tests::{Outcome, reading, scratch};
-use crate::history_types::SECOND_MS;
+use super::{COMPACT_SLACK_MS, MINUTE_FILE, RAW_KEEP_MS, Store};
+use crate::history_types::{MINUTE_MS, SECOND_MS};
 use crate::incident_rule::Tracker;
 use crate::incident_types::{Cause, Incident};
-use crate::sample_types::Reading;
+use crate::sample_types::{Reading, Sample};
 
 #[test]
 fn an_incident_whose_write_fails_leaves_memory_as_the_disk_holds_it() -> Outcome {
@@ -27,8 +27,35 @@ fn an_incident_whose_write_fails_leaves_memory_as_the_disk_holds_it() -> Outcome
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
     assert!(refused.is_err(), "the write into a closed folder succeeded");
     assert_eq!(store.open_incidents(), vec![opened]);
-    drop(store);
     assert_eq!(Store::open(&dir)?.open_incidents(), vec![opened]);
+    store.append(Sample::up(30 * SECOND_MS, &reading()))?;
+    assert_eq!(store.incidents(), vec![closed]);
+    drop(store);
+    assert_eq!(Store::open(&dir)?.incidents(), vec![closed]);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_fold_whose_write_fails_keeps_every_sample_and_folds_each_once_later() -> Outcome {
+    let dir = scratch("unwritten-fold");
+    let mut store = Store::open(&dir)?;
+    for i in 0..6 {
+        store.append(Sample::up(i * 10 * SECOND_MS, &reading()))?;
+    }
+    store.append(Sample::up(RAW_KEEP_MS / 2, &reading()))?;
+    let taken = |store: &Store| -> u32 { store.samples(0, i64::MAX).iter().map(|s| s.n).sum() };
+    let late = RAW_KEEP_MS + COMPACT_SLACK_MS + 2 * MINUTE_MS;
+    fs::create_dir(dir.join(MINUTE_FILE))?;
+    assert!(store.append(Sample::up(late, &reading())).is_err());
+    assert_eq!(store.rows(), (8, 0, 0));
+    assert_eq!(taken(&store), 8);
+
+    fs::remove_dir(dir.join(MINUTE_FILE))?;
+    store.append(Sample::up(late + SECOND_MS, &reading()))?;
+    assert_eq!(store.rows(), (3, 1, 0));
+    assert_eq!(taken(&store), 9);
+    assert_eq!(taken(&Store::open(&dir)?), 9);
     fs::remove_dir_all(dir)?;
     Ok(())
 }

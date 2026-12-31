@@ -1,6 +1,6 @@
 [package]
 name = "watchdog"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Probes the ClanSocket relay and keeps 90 days of relay health samples and incidents."
 publish = false

@@ -10,7 +10,7 @@ The watchdog of [ClanSocket](https://clansocket.com) asks the relay for its figu
 
 ## Download
 
-The [releases](https://github.com/osrs-clansocket/clansocket.watchdog/releases) hold the built program for Linux on x86-64, with the licences of the libraries in it.
+The [releases](https://github.com/osrs-clansocket/clansocket.watchdog/releases) hold the built program for Linux and Windows on x86-64, with the licences of the libraries in it.
 
 ## Build
 

@@ -1,5 +1,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,6 +49,9 @@ pub(crate) fn is_partial(relative: &str) -> bool {
 }
 
 pub(crate) fn flushed(path: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        return Ok(());
+    }
     let folder = path
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())
@@ -55,16 +59,22 @@ pub(crate) fn flushed(path: &Path) -> io::Result<()> {
     File::open(folder)?.sync_all()
 }
 
+#[cfg(unix)]
+pub(crate) fn restricted(options: &mut OpenOptions, mode: u32) {
+    options.mode(mode);
+}
+
+#[cfg(not(unix))]
+pub(crate) fn restricted(_: &mut OpenOptions, _: u32) {}
+
 fn created(partial: &Path, rights: Rights) -> io::Result<File> {
     let mode = match rights {
         Rights::Kept => USUAL,
         Rights::Closed => OWNER,
     };
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(partial)
+    let mut options = OpenOptions::new();
+    restricted(&mut options, mode);
+    options.write(true).create_new(true).open(partial)
 }
 
 fn claimed((partial, file): (&Path, &File), target: &Path, rights: Rights) -> io::Result<bool> {

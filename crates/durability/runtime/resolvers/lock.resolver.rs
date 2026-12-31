@@ -1,5 +1,8 @@
-use std::fs::{self, File, TryLockError};
+#[cfg(unix)]
+use std::fs;
+use std::fs::{File, TryLockError};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -25,10 +28,23 @@ pub fn holder(lock: &Path) -> Result<Holder, Fault> {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn reaches(path: &Path, file: &File) -> io::Result<bool> {
     let held = file.metadata()?;
     let named = present(fs::metadata(path))?;
     Ok(named.is_some_and(|named| (named.dev(), named.ino()) == (held.dev(), held.ino())))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn reaches(path: &Path, _locked: &File) -> io::Result<bool> {
+    let Some(named) = present(File::open(path))? else {
+        return Ok(false);
+    };
+    match named.try_lock() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
 }
 
 #[cfg(test)]

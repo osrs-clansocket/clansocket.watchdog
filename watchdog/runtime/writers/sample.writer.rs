@@ -5,7 +5,10 @@ use durability::{Rights, append_line, read_lines, replace};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::sample_types::Sample;
+use crate::history_types::HOUR_MS;
+use crate::sample_types::{Sample, series};
+
+pub const COMPACT_SLACK_MS: i64 = HOUR_MS;
 
 pub fn read<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
     Ok(read_lines(path, |line| serde_json::from_str(line))?.lines)
@@ -54,25 +57,31 @@ pub fn add(path: &Path, sample: &Sample) -> io::Result<()> {
     Ok(())
 }
 
-pub fn append_folded(path: &Path, tier: &mut Vec<Sample>, folded: Vec<Sample>) -> io::Result<()> {
-    let mut is_merged = false;
-    for sample in folded {
-        let at = tier.partition_point(|row| row.t < sample.t);
-        match tier.get_mut(at) {
-            Some(held) if held.t == sample.t => {
-                held.merge(&sample);
-                is_merged = true;
-            }
-            _ => {
-                if !is_merged {
-                    add(path, &sample)?;
-                }
-                tier.insert(at, sample);
-            }
+pub fn fold_older(
+    tier: &[Sample],
+    coarser: &[Sample],
+    cutoff: i64,
+    bucket_ms: i64,
+) -> Option<(Vec<Sample>, Vec<Sample>)> {
+    if tier
+        .first()
+        .is_none_or(|s| s.t >= cutoff - COMPACT_SLACK_MS)
+    {
+        return None;
+    }
+    let edge = cutoff - cutoff.rem_euclid(bucket_ms);
+    let (older, kept) = tier.split_at(tier.partition_point(|s| s.t < edge));
+    Some((kept.to_vec(), folded(coarser, series(older, 0, bucket_ms))))
+}
+
+fn folded(tier: &[Sample], moved: Vec<Sample>) -> Vec<Sample> {
+    let mut next = tier.to_vec();
+    for sample in moved {
+        let at = next.partition_point(|row| row.t < sample.t);
+        match next.get_mut(at) {
+            Some(held) if held.t == sample.t => held.merge(&sample),
+            _ => next.insert(at, sample),
         }
     }
-    if is_merged {
-        rewrite(path, tier)?;
-    }
-    Ok(())
+    next
 }
