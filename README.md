@@ -8,6 +8,10 @@ The watchdog of [ClanSocket](https://clansocket.com) asks the relay for its figu
 | `crates` | two libraries it shares with the project's other programs: safe file writing and program arguments |
 | `relay`, `deploy` | the files of the relay and of the server that the tests compare the watchdog with |
 
+## Download
+
+The [releases](https://github.com/osrs-clansocket/clansocket.watchdog/releases) hold the built program for Linux on x86-64, with the licences of the libraries in it.
+
 ## Build
 
 It needs Rust through `rustup`. The program lands in `target/watchdog/watchdog`.
