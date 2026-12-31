@@ -1,0 +1,18 @@
+[package]
+name = "durability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+path = "lib.rs"
+doctest = false
+
+[lints]
+workspace = true

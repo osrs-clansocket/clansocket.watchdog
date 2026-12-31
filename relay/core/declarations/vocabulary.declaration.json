@@ -1,0 +1,62 @@
+{
+    "lists": [
+        {
+            "list": "close",
+            "program": "relay",
+            "words": [
+                { "word": "client_closed", "text": "Closed by the client" },
+                { "word": "connection_lost", "text": "Connection lost" },
+                { "word": "pong_timeout", "text": "Ping not answered" },
+                { "word": "identity_timeout", "text": "Did not identify" },
+                { "word": "protocol_mismatch", "text": "Outdated protocol" },
+                { "word": "account_changed", "text": "Account changed" },
+                { "word": "unauthed_flood", "text": "Sent before identifying" },
+                { "word": "reidentify_ignored", "text": "Ignored re-identify" },
+                { "word": "logged_out_flood", "text": "Sent while logged out" },
+                { "word": "replaced", "text": "Replaced by a newer socket" },
+                { "word": "auth_failed", "text": "Handshake refused" },
+                { "word": "auth_timeout", "text": "Handshake timed out" },
+                { "word": "grant_revoked", "text": "Grant revoked" }
+            ]
+        },
+        {
+            "list": "outcome",
+            "program": "relay",
+            "words": [
+                { "word": "ok", "text": "Completed" },
+                { "word": "no_plugin_online", "text": "No plugin online" },
+                { "word": "timed_out", "text": "Timed out" },
+                { "word": "throttled", "text": "Rate-limited" },
+                { "word": "unauthorized", "text": "Unauthorized" },
+                { "word": "bad_request", "text": "Bad request" },
+                { "word": "withdrawn", "text": "Withdrawn" },
+                { "word": "declined", "text": "Declined" },
+                { "word": "plugin_outdated", "text": "Plugin outdated" }
+            ]
+        },
+        {
+            "list": "reason",
+            "program": "relay",
+            "words": [
+                { "word": "unauthenticated", "text": "Not identified" },
+                { "word": "clan_unverified", "text": "Clan not verified" },
+                { "word": "identity_stale", "text": "Identity out of date" },
+                { "word": "logged_out", "text": "Logged out" }
+            ]
+        },
+        {
+            "list": "event",
+            "program": "relay",
+            "words": [{ "word": "other", "text": "Other" }]
+        },
+        {
+            "list": "incident",
+            "program": "watchdog",
+            "words": [
+                { "word": "unreachable", "text": "Unreachable" },
+                { "word": "slow", "text": "Slow responses" },
+                { "word": "restart", "text": "Restarted" }
+            ]
+        }
+    ]
+}

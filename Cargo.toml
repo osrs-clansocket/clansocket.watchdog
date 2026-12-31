@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["watchdog", "crates/durability", "crates/invocation"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "BSD-2-Clause"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
+signal-hook = "0.4.7"
+tiny_http = "0.12.2"
+ureq = { version = "3.6.1", default-features = false, features = ["rustls"] }
+
+[profile.watchdog]
+inherits = "release"
+strip = true
+lto = true
+codegen-units = 1
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+unused_crate_dependencies = "deny"
+unnameable_types = "deny"
+private_interfaces = "deny"
+private_bounds = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

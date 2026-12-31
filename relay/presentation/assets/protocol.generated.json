@@ -1,0 +1,2653 @@
+{
+  "schema": 1,
+  "protocolVersion": 1,
+  "hosts": {
+    "Consumer event stream": "wss://ws.clansocket.com/v1/clans/{clanId}/stream",
+    "Consumer event stream of a player": "wss://ws.clansocket.com/v1/players/{accountHash}/stream",
+    "HTTP requests: claim, verify, commands, revoke, data requests, stats": "https://api.clansocket.com",
+    "Plugin socket": "wss://ws.clansocket.com/data",
+    "This page, the status badge and the history": "https://clansocket.com"
+  },
+  "endpoints": [
+    {
+      "method": "WS",
+      "path": "/data",
+      "auth": "game identity (accountHash, clanName, clanRank)",
+      "request": "hello, batch, claim_consent_response, player_consent_response, player_grants, rsn_verify_response, clan_config_request, data_request_response, data_request_items",
+      "response": "welcome, identity_ok, ack {seq} for each accepted batch, refused {seq, reason, resend: pause|identity|never} for a batch the relay took no event of, reidentify, error, and relay-to-plugin commands; a batch carries {seq, run, origin}, and one at or below its account's highest origin of the run is acknowledged and dropped"
+    },
+    {
+      "method": "WS",
+      "path": "GET /v1/clans/{clanId}/stream",
+      "auth": "grant + possession proof, refused once revoked",
+      "request": "auth, proof, subscribe, unsubscribe; pong control frames",
+      "response": "challenge, auth_ok, auth_fail, event {event, id, accountHash, data}; ping control frames; closed on revoke"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/clans/{clanId}/commands",
+      "auth": "grant + request signature",
+      "request": "{type, payload, accountHash?}; accountHash addresses one member's sockets",
+      "response": "{data:{delivered}}"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/clans/{clanId}/revoke",
+      "auth": "grant + request signature",
+      "request": "{}",
+      "response": "{data:{revoked, closed}}; the grant is refused until its expiry, held in memory"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/clans/{clanId}/claim",
+      "auth": "in-game owner or deputy consent",
+      "request": "{consumerKey, requestingName, requestedRsn}",
+      "response": "{data:{grant, confirmedBy:{rsn, clanRank}, clanProof}} · 409 · 429 · 504"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/clans/{clanId}/verify",
+      "auth": "in-game rsn holder consent",
+      "request": "{requestedRsn, requestingName}",
+      "response": "{data:{rsn, accountHash}} · 409 · 429 · 504"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/verify",
+      "auth": "in-game rsn holder consent, any clan or none",
+      "request": "{requestedRsn, requestingName}",
+      "response": "{data:{rsn, accountHash}} · 409 · 429 · 504"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/clans/{clanId}/data-requests",
+      "auth": "grant + request signature, then the member's in-game consent",
+      "request": "{accountHash, requestingName, requester, switches, mode: snapshot|window, seconds: 1..300}; one member, one prompt for every listed switch",
+      "response": "{data:{items:[{switch, event, data}], sent, missing}} · 403 {reason:declined} · 409 {reason:not_connected} · 426 · 429; held open through the prompt and then `seconds`; nothing is stored and no item reaches a clan stream"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/players/claim",
+      "auth": "in-game consent of the player with that name, any clan or none",
+      "request": "{consumerKey, requestingName, requestedRsn}",
+      "response": "{data:{grant, rsn, accountHash}} · 409 · 426 · 429 · 504"
+    },
+    {
+      "method": "WS",
+      "path": "GET /v1/players/{accountHash}/stream",
+      "auth": "the player's grant + possession proof, refused once revoked",
+      "request": "as on a clan's stream",
+      "response": "as on a clan's stream, with this player's events alone. Clan chat, the roster and the rank titles stay out, and the stream is silent once the player ends the approval"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/players/{accountHash}/commands",
+      "auth": "the player's grant + request signature",
+      "request": "{type: broadcast, payload}",
+      "response": "{data:{delivered}}"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/players/{accountHash}/revoke",
+      "auth": "the player's grant + request signature",
+      "request": "{}",
+      "response": "{data:{revoked, closed}}"
+    },
+    {
+      "method": "POST",
+      "path": "POST /v1/players/{accountHash}/data-requests",
+      "auth": "the player's grant + request signature, then the player's in-game consent",
+      "request": "as for a clan, with the `accountHash` of the path",
+      "response": "as for a clan"
+    },
+    {
+      "method": "GET",
+      "path": "GET /v1/stats",
+      "auth": "none, rate-limited per address",
+      "request": "none",
+      "response": "the relay-wide `Stats` snapshot as JSON; no clan, member or payload data"
+    },
+    {
+      "method": "SSE",
+      "path": "GET /v1/stats/stream",
+      "auth": "none, rate-limited per address, capped readers (503)",
+      "request": "none",
+      "response": "`event: stats` frames carrying the `Stats` snapshot, sent on change and at most once per second"
+    },
+    {
+      "method": "GET",
+      "path": "GET /v1/history?range=24h|7d|30d|90d",
+      "auth": "none, rate-limited per address",
+      "request": "none",
+      "response": "uptime share, peaks, at most 288 merged samples and one row per day for the range, from the watchdog beside the relay"
+    },
+    {
+      "method": "GET",
+      "path": "GET /v1/incidents",
+      "auth": "none, rate-limited per address",
+      "request": "none",
+      "response": "every unreachable, slow and restart incident of the last 90 days, newest first, with the uptime share of each range and of each day, from the watchdog"
+    },
+    {
+      "method": "GET",
+      "path": "GET /v1/totals",
+      "auth": "none, rate-limited per address",
+      "request": "none",
+      "response": "the counts of the relay's earlier runs and of the present one, from the watchdog. Their sum outlives a restart"
+    },
+    {
+      "method": "GET",
+      "path": "GET /v1/status.svg",
+      "auth": "none, rate-limited per address",
+      "request": "none",
+      "response": "an SVG badge with the relay state, the plugins online and the 24-hour uptime from the watchdog; other sites may embed it"
+    },
+    {
+      "method": "GET",
+      "path": "GET /",
+      "auth": "none",
+      "request": "none",
+      "response": "the relay insight page; its assets under `/assets/`, self-hosted, under a self-only content security policy and cross-origin isolation"
+    },
+    {
+      "method": "GET",
+      "path": "GET /.well-known/security.txt",
+      "auth": "none",
+      "request": "none",
+      "response": "the security contact"
+    },
+    {
+      "method": "GET",
+      "path": "GET /llms.txt",
+      "auth": "none",
+      "request": "none",
+      "response": "a short text for an agent that reads the site, with links to the reference and the figures"
+    },
+    {
+      "method": "GET",
+      "path": "GET /llms/reference.md",
+      "auth": "none",
+      "request": "none",
+      "response": "this contract as Markdown"
+    }
+  ],
+  "statuses": [
+    {
+      "route": "POST /v1/clans/{clanId}/claim",
+      "status": "200",
+      "meaning": "confirmed in game"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/claim",
+      "status": "400",
+      "meaning": "an empty clan id, a body that is not JSON, or a missing or malformed field"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/claim",
+      "status": "409",
+      "meaning": "no matching player is online with the plugin"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/claim",
+      "status": "429",
+      "meaning": "too many prompts for this clan or name in a short time"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/claim",
+      "status": "504",
+      "meaning": "nobody confirmed in time; a rejected prompt also ends here"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/verify",
+      "status": "200",
+      "meaning": "confirmed in game"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/verify",
+      "status": "400",
+      "meaning": "an empty clan id, a body that is not JSON, or a missing or malformed field"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/verify",
+      "status": "409",
+      "meaning": "no matching player is online with the plugin"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/verify",
+      "status": "429",
+      "meaning": "too many prompts for this clan or name in a short time"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/verify",
+      "status": "504",
+      "meaning": "nobody confirmed in time; a rejected prompt also ends here"
+    },
+    {
+      "route": "POST /v1/verify",
+      "status": "200",
+      "meaning": "confirmed in game"
+    },
+    {
+      "route": "POST /v1/verify",
+      "status": "400",
+      "meaning": "an empty clan id, a body that is not JSON, or a missing or malformed field"
+    },
+    {
+      "route": "POST /v1/verify",
+      "status": "409",
+      "meaning": "no matching player is online with the plugin"
+    },
+    {
+      "route": "POST /v1/verify",
+      "status": "429",
+      "meaning": "too many prompts for this clan or name in a short time"
+    },
+    {
+      "route": "POST /v1/verify",
+      "status": "504",
+      "meaning": "nobody confirmed in time; a rejected prompt also ends here"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/commands",
+      "status": "200",
+      "meaning": "accepted"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/commands",
+      "status": "400",
+      "meaning": "an empty clan id or a body the route does not accept"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/commands",
+      "status": "401",
+      "meaning": "the grant is invalid, expired, revoked or for another clan; the timestamp is out of range; or the signature does not verify"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/revoke",
+      "status": "200",
+      "meaning": "accepted"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/revoke",
+      "status": "400",
+      "meaning": "an empty clan id or a body the route does not accept"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/revoke",
+      "status": "401",
+      "meaning": "the grant is invalid, expired, revoked or for another clan; the timestamp is out of range; or the signature does not verify"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "200",
+      "meaning": "the member confirmed; `items` holds what the plugin sent, `sent` and `missing` name the switches that did and did not deliver"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "400",
+      "meaning": "an empty clan id, no `accountHash`, an empty, unknown or repeated switch, a `mode` other than snapshot or window, or `seconds` outside 1 to 300"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "401",
+      "meaning": "the grant is invalid, expired, revoked or for another clan; the timestamp is out of range; or the signature does not verify"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "403",
+      "meaning": "`{reason: declined}`: the member rejected the prompt, or did not answer it in time"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "409",
+      "meaning": "`{reason: not_connected}`: the member has no plugin socket in this clan, or logged out before any item arrived"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "426",
+      "meaning": "the member's plugin is older than the version that answers a data request"
+    },
+    {
+      "route": "POST /v1/clans/{clanId}/data-requests",
+      "status": "429",
+      "meaning": "too many prompts for this clan or this member, or the member already has an open request"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "200",
+      "meaning": "the player confirmed in game"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "400",
+      "meaning": "a body that is not JSON, or a missing or malformed field"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "409",
+      "meaning": "no player with that name is online with the plugin"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "426",
+      "meaning": "the player's plugin is older than 1.2.0"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "429",
+      "meaning": "too many prompts for this name in a short time"
+    },
+    {
+      "route": "POST /v1/players/claim",
+      "status": "504",
+      "meaning": "the player did not confirm in time; a rejected prompt also ends here"
+    },
+    {
+      "route": "GET /v1/players/{accountHash}/stream",
+      "status": "400",
+      "meaning": "an empty account hash, before the upgrade"
+    },
+    {
+      "route": "POST /v1/players/{accountHash}/commands, /revoke",
+      "status": "200",
+      "meaning": "accepted; `delivered` is 0 once the player ended the approval"
+    },
+    {
+      "route": "POST /v1/players/{accountHash}/commands, /revoke",
+      "status": "400",
+      "meaning": "a body the route does not accept, or a command only a clan's grant may send"
+    },
+    {
+      "route": "POST /v1/players/{accountHash}/commands, /revoke",
+      "status": "401",
+      "meaning": "the grant is invalid, expired, revoked or for another player; the timestamp is out of range; or the signature does not verify"
+    },
+    {
+      "route": "POST /v1/players/{accountHash}/data-requests",
+      "status": "409",
+      "meaning": "`{reason: not_connected}`: the player is offline or ended the approval. The other answers are those of a clan's data request"
+    },
+    {
+      "route": "GET /v1/clans/{clanId}/stream",
+      "status": "400",
+      "meaning": "an empty clan id, before the upgrade"
+    },
+    {
+      "route": "public GET routes",
+      "status": "429",
+      "meaning": "too many requests from one address"
+    },
+    {
+      "route": "GET /v1/stats/stream",
+      "status": "503",
+      "meaning": "the reader cap is reached"
+    },
+    {
+      "route": "GET /v1/history, /v1/incidents, /v1/totals",
+      "status": "502",
+      "meaning": "the watchdog is unreachable"
+    }
+  ],
+  "streamFrames": [
+    {
+      "frame": "auth",
+      "direction": "consumer to relay",
+      "fields": "`grant`"
+    },
+    {
+      "frame": "challenge",
+      "direction": "relay to consumer",
+      "fields": "`nonce`, a base64url string"
+    },
+    {
+      "frame": "proof",
+      "direction": "consumer to relay",
+      "fields": "`signature`, over the nonce string as received"
+    },
+    {
+      "frame": "auth_ok",
+      "direction": "relay to consumer",
+      "fields": "none"
+    },
+    {
+      "frame": "auth_fail",
+      "direction": "relay to consumer",
+      "fields": "`reason`: `auth expected`, `invalid-grant`, `proof expected`, `invalid-proof`"
+    },
+    {
+      "frame": "event",
+      "direction": "relay to consumer",
+      "fields": "`event` (the event type), `id`, `accountHash`, `data` (the plugin's event object)"
+    },
+    {
+      "frame": "subscribe",
+      "direction": "consumer to relay",
+      "fields": "`events`, a list of event types that replaces the filter"
+    },
+    {
+      "frame": "unsubscribe",
+      "direction": "consumer to relay",
+      "fields": "`events`, removed from the filter; an empty filter delivers every type"
+    }
+  ],
+  "commands": [
+    {
+      "type": "broadcast",
+      "payloadFields": [
+        "message"
+      ]
+    },
+    {
+      "type": "clan_config_push",
+      "payloadFields": [
+        "the consumer's `payload` object, carried as the frame's `payload`"
+      ]
+    },
+    {
+      "type": "clan_reminder",
+      "payloadFields": [
+        "reason",
+        "clanName"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "bank_close",
+      "summary": "The player closed the bank. Sent with the Bank switch.",
+      "fields": {
+        "bankValue": {
+          "type": "integer",
+          "meaning": "Value of the whole bank in coins."
+        },
+        "changes": {
+          "type": "ItemChange[]",
+          "meaning": "What changed while the bank was open."
+        },
+        "durationMs": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "items": {
+          "type": "Item[]",
+          "meaning": ""
+        },
+        "netValue": {
+          "type": "integer",
+          "meaning": "Value of the changes in coins."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "bank_close",
+        "hash": "5e1f…",
+        "items": [
+          {
+            "id": 995,
+            "qty": 1250000,
+            "name": "Coins",
+            "price": 1,
+            "slot": 0,
+            "bankTab": 0
+          }
+        ],
+        "changes": [
+          {
+            "id": 995,
+            "qty": 50000,
+            "name": "Coins",
+            "price": 1
+          }
+        ],
+        "durationMs": 41200,
+        "netValue": 50000,
+        "bankValue": 98450000,
+        "where": {
+          "world": 302,
+          "x": 3185,
+          "y": 3436,
+          "plane": 0,
+          "regionId": 12854,
+          "regionName": "Varrock",
+          "area": "Varrock"
+        }
+      }
+    },
+    {
+      "type": "bank_open",
+      "summary": "The player opened the bank. Sent with the Bank switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "items": {
+          "type": "Item[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "bank_open",
+        "hash": "5e1f…",
+        "items": [
+          {
+            "id": 995,
+            "qty": 1200000,
+            "name": "Coins",
+            "price": 1,
+            "slot": 0,
+            "bankTab": 0
+          }
+        ]
+      }
+    },
+    {
+      "type": "boosts",
+      "summary": "Boosted or drained skill levels changed. Sent with the Stat boosts switch.",
+      "fields": {
+        "boosts": {
+          "type": "BoostEntry[]",
+          "meaning": "Every skill whose level differs from its real level."
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        }
+      },
+      "example": {
+        "type": "boosts",
+        "hash": "a91c…",
+        "boosts": [
+          {
+            "skill": "STRENGTH",
+            "diff": 13
+          }
+        ]
+      }
+    },
+    {
+      "type": "chat",
+      "summary": "A message in the player's clan chat. Sent with the Clan chat switch.",
+      "fields": {
+        "channel": {
+          "type": "string",
+          "meaning": "The chat channel, CLAN."
+        },
+        "eventTs": {
+          "type": "integer",
+          "meaning": "When the game received it, in unix seconds."
+        },
+        "kind": {
+          "type": "string",
+          "meaning": "MESSAGE for a member's message, BROADCAST for a clan broadcast."
+        },
+        "senderRsn": {
+          "type": "string or null",
+          "meaning": "The sender's name. A broadcast holds its category, such as Drop, Pet, Level or Broadcast. CLAN_NOTIF stands for a message without a name."
+        },
+        "text": {
+          "type": "string",
+          "meaning": "The message text without formatting tags."
+        },
+        "world": {
+          "type": "integer",
+          "meaning": "World of the player whose plugin reports the message, not of its sender."
+        }
+      },
+      "example": {
+        "type": "chat",
+        "channel": "CLAN",
+        "kind": "MESSAGE",
+        "world": 302,
+        "senderRsn": "Zezima",
+        "text": "Anyone up for raids?",
+        "eventTs": 1791849684
+      }
+    },
+    {
+      "type": "clan_roster",
+      "summary": "The clan's member list. Always sent, on login and on change.",
+      "fields": {
+        "clanName": {
+          "type": "string",
+          "meaning": ""
+        },
+        "fingerprint": {
+          "type": "string",
+          "meaning": "Fingerprint of the list, to spot changes."
+        },
+        "members": {
+          "type": "ClanRosterMember[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "clan_roster",
+        "clanName": "Iron Foundry",
+        "fingerprint": "7d02…",
+        "members": [
+          {
+            "name": "Zezima",
+            "rank": "Owner",
+            "joinedAt": "2024-03-01"
+          }
+        ]
+      }
+    },
+    {
+      "type": "clan_titles_snapshot",
+      "summary": "The clan's rank titles. Always sent, on login and on change.",
+      "fields": {
+        "clanName": {
+          "type": "string",
+          "meaning": ""
+        },
+        "fingerprint": {
+          "type": "string",
+          "meaning": "Fingerprint of the titles, to spot changes."
+        },
+        "titles": {
+          "type": "ClanTitleEntry[]",
+          "meaning": "Every rank that has a title."
+        }
+      },
+      "example": {
+        "type": "clan_titles_snapshot",
+        "clanName": "Iron Foundry",
+        "fingerprint": "c3aa…",
+        "titles": [
+          {
+            "rank": 127,
+            "titleId": 0,
+            "title": "Owner"
+          }
+        ]
+      }
+    },
+    {
+      "type": "clue_completed",
+      "summary": "The player finished a clue scroll. Sent with the Clues switch.",
+      "fields": {
+        "cluesCompletedBefore": {
+          "type": "integer",
+          "meaning": "Clues of that tier completed before this one."
+        },
+        "tier": {
+          "type": "string",
+          "meaning": "BEGINNER, EASY, MEDIUM, HARD, ELITE or MASTER."
+        },
+        "total": {
+          "type": "integer",
+          "meaning": "Clues of that tier completed, this one included."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "clue_completed",
+        "tier": "HARD",
+        "total": 152,
+        "cluesCompletedBefore": 151,
+        "where": {
+          "world": 302,
+          "x": 2662,
+          "y": 3305,
+          "plane": 0,
+          "regionId": 10547,
+          "regionName": "Ardougne",
+          "area": "Ardougne"
+        }
+      }
+    },
+    {
+      "type": "clue_opened",
+      "summary": "The player read a clue scroll. Sent with the Clues switch.",
+      "fields": {
+        "itemId": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "itemName": {
+          "type": "string",
+          "meaning": ""
+        },
+        "tier": {
+          "type": "string",
+          "meaning": ""
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "clue_opened",
+        "tier": "ELITE",
+        "itemId": 12073,
+        "itemName": "Clue scroll (elite)",
+        "where": {
+          "world": 302,
+          "x": 3222,
+          "y": 3218,
+          "plane": 0,
+          "regionId": 12850,
+          "regionName": "Lumbridge",
+          "area": "Lumbridge"
+        }
+      }
+    },
+    {
+      "type": "collection_log_entry",
+      "summary": "A new item entered the collection log. Sent with the Collection log switch.",
+      "fields": {
+        "category": {
+          "type": "string or null",
+          "meaning": "Null today."
+        },
+        "itemId": {
+          "type": "integer or null",
+          "meaning": "Null today: the game message carries the name only."
+        },
+        "itemName": {
+          "type": "string",
+          "meaning": "The item's name from the game message."
+        },
+        "sourceKind": {
+          "type": "string or null",
+          "meaning": "What gave the item. Null today."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "collection_log_entry",
+        "itemName": "Dragon warhammer",
+        "itemId": null,
+        "category": null,
+        "sourceKind": null,
+        "where": {
+          "world": 302,
+          "x": 1240,
+          "y": 3540,
+          "plane": 0,
+          "regionId": 4919,
+          "regionName": "Lizardman Canyon",
+          "area": "Lizardman Canyon"
+        }
+      }
+    },
+    {
+      "type": "collection_log_snapshot",
+      "summary": "The full collection log, read when the player opens it. Sent with the Collection log switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "itemCount": {
+          "type": "integer",
+          "meaning": "Distinct items in the log."
+        },
+        "items": {
+          "type": "CollectionLogItem[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "collection_log_snapshot",
+        "hash": "0b7e…",
+        "itemCount": 412,
+        "items": [
+          {
+            "itemId": 13576,
+            "quantity": 1,
+            "name": "Dragon warhammer",
+            "price": 31000000,
+            "category": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "combat_achievement_completed",
+      "summary": "The player completed a combat achievement task. Sent with the Combat achievements switch.",
+      "fields": {
+        "bossId": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "bossName": {
+          "type": "string",
+          "meaning": ""
+        },
+        "name": {
+          "type": "string",
+          "meaning": ""
+        },
+        "points": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "pointsBefore": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "taskId": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "taskType": {
+          "type": "string",
+          "meaning": "Such as Kill Count or Speed."
+        },
+        "tier": {
+          "type": "string",
+          "meaning": "EASY, MEDIUM, HARD, ELITE, MASTER or GRANDMASTER."
+        }
+      },
+      "example": {
+        "type": "combat_achievement_completed",
+        "taskId": 112,
+        "name": "Vorkath Speed-Trialist",
+        "tier": "ELITE",
+        "taskType": "Speed",
+        "points": 4,
+        "bossId": 40,
+        "bossName": "Vorkath",
+        "pointsBefore": 812
+      }
+    },
+    {
+      "type": "combat_achievements_catalog",
+      "summary": "Every combat achievement task, sent once per session. Sent with the Combat achievements switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "tasks": {
+          "type": "CatalogEntry[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "combat_achievements_catalog",
+        "hash": "e41d…",
+        "tasks": [
+          {
+            "taskId": 112,
+            "name": "Vorkath Speed-Trialist",
+            "description": "Defeat Vorkath in 1:15 or less.",
+            "tier": "ELITE",
+            "taskType": "Speed",
+            "points": 4,
+            "bossId": 40,
+            "bossName": "Vorkath"
+          }
+        ]
+      }
+    },
+    {
+      "type": "combat_achievements_snapshot",
+      "summary": "The player's completed combat achievement tasks. Sent with the Combat achievements switch.",
+      "fields": {
+        "completedTasks": {
+          "type": "CompletedTask[]",
+          "meaning": ""
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "tierCounts": {
+          "type": "object",
+          "meaning": "Completed tasks per tier, keyed EASY to GRANDMASTER."
+        },
+        "totalCompleted": {
+          "type": "integer",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "combat_achievements_snapshot",
+        "hash": "9fa0…",
+        "tierCounts": {
+          "EASY": 33,
+          "MEDIUM": 41,
+          "HARD": 52,
+          "ELITE": 60,
+          "MASTER": 21,
+          "GRANDMASTER": 0
+        },
+        "totalCompleted": 207,
+        "completedTasks": [
+          {
+            "taskId": 112,
+            "name": "Vorkath Speed-Trialist"
+          }
+        ]
+      }
+    },
+    {
+      "type": "container",
+      "summary": "The full contents of the inventory, the worn equipment or the seed vault. Sent with the Inventory switch.",
+      "fields": {
+        "containerLabel": {
+          "type": "string",
+          "meaning": "INVENTORY, EQUIPMENT or SEED_VAULT."
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "items": {
+          "type": "Item[]",
+          "meaning": "The items, one entry per slot."
+        }
+      },
+      "example": {
+        "type": "container",
+        "hash": "11c4…",
+        "containerLabel": "INVENTORY",
+        "items": [
+          {
+            "id": 385,
+            "qty": 1,
+            "name": "Shark",
+            "price": 900,
+            "slot": 0,
+            "bankTab": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "container_delta",
+      "summary": "What changed in a container. Sent with the Inventory switch, beside the new container snapshot.",
+      "fields": {
+        "cause": {
+          "type": "ItemCause or null",
+          "meaning": "The menu option the player chose just before the change, when there was one."
+        },
+        "changes": {
+          "type": "ItemChange[]",
+          "meaning": "What changed, one entry per item."
+        },
+        "containerLabel": {
+          "type": "string",
+          "meaning": "INVENTORY, EQUIPMENT or SEED_VAULT."
+        }
+      },
+      "example": {
+        "type": "container_delta",
+        "containerLabel": "INVENTORY",
+        "changes": [
+          {
+            "id": 385,
+            "qty": -1,
+            "name": "Shark",
+            "price": 900
+          }
+        ],
+        "cause": {
+          "action": "CC_OP",
+          "option": "Eat",
+          "target": "Shark",
+          "id": 385
+        }
+      }
+    },
+    {
+      "type": "damage_dealt",
+      "summary": "A hit the player dealt. Sent with the Combat switch.",
+      "fields": {
+        "amount": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "attackStyle": {
+          "type": "string",
+          "meaning": "MELEE, RANGED, MAGIC or UNKNOWN."
+        },
+        "hitsplatName": {
+          "type": "string or null",
+          "meaning": "Null today."
+        },
+        "hitsplatType": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "targetId": {
+          "type": "integer or null",
+          "meaning": "Null for a player."
+        },
+        "targetKind": {
+          "type": "string",
+          "meaning": "NPC or PLAYER."
+        },
+        "targetName": {
+          "type": "string or null",
+          "meaning": "Null for a player."
+        }
+      },
+      "example": {
+        "type": "damage_dealt",
+        "amount": 34,
+        "hitsplatType": 12,
+        "hitsplatName": null,
+        "targetKind": "NPC",
+        "targetId": 8061,
+        "targetName": "Vorkath",
+        "attackStyle": "RANGED"
+      }
+    },
+    {
+      "type": "damage_taken",
+      "summary": "A hit the player took. Sent with the Combat switch.",
+      "fields": {
+        "amount": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "hitsplatName": {
+          "type": "string or null",
+          "meaning": "Null today."
+        },
+        "hitsplatType": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "sourceId": {
+          "type": "integer or null",
+          "meaning": "The NPC id, when known."
+        },
+        "sourceKind": {
+          "type": "string or null",
+          "meaning": "NPC, PLAYER or UNKNOWN, from the opponent the player last hit or the monster the player last turned to."
+        },
+        "sourceName": {
+          "type": "string or null",
+          "meaning": "The NPC's name, when known. Never another player's name."
+        }
+      },
+      "example": {
+        "type": "damage_taken",
+        "amount": 21,
+        "hitsplatType": 16,
+        "hitsplatName": null,
+        "sourceKind": "NPC",
+        "sourceId": 8061,
+        "sourceName": "Vorkath"
+      }
+    },
+    {
+      "type": "death",
+      "summary": "The player died and respawned. Sent with the Death switch.",
+      "fields": {
+        "area": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "causeCategory": {
+          "type": "string or null",
+          "meaning": "pvp, pvm, instance or environment."
+        },
+        "causeCombatLevel": {
+          "type": "integer or null",
+          "meaning": "The NPC's combat level, when known."
+        },
+        "causeId": {
+          "type": "integer or null",
+          "meaning": "The NPC id that killed the player, when known."
+        },
+        "causeKind": {
+          "type": "string or null",
+          "meaning": "NPC, PLAYER or UNKNOWN."
+        },
+        "causeName": {
+          "type": "string or null",
+          "meaning": "The NPC's name, when known."
+        },
+        "hpBefore": {
+          "type": "integer or null",
+          "meaning": "Hitpoints before the killing blow."
+        },
+        "plane": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "regionId": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "regionName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "respawnArea": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "respawnPlane": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "respawnRegionId": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "respawnRegionName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "respawnX": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "respawnY": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "world": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "x": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "y": {
+          "type": "integer",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "death",
+        "x": 2272,
+        "y": 4062,
+        "plane": 0,
+        "regionId": 9023,
+        "regionName": "Vorkath",
+        "area": "Vorkath",
+        "causeKind": "NPC",
+        "causeId": 8061,
+        "causeName": "Vorkath",
+        "causeCategory": "instance",
+        "causeCombatLevel": 732,
+        "hpBefore": 18,
+        "respawnX": 3221,
+        "respawnY": 3218,
+        "respawnPlane": 0,
+        "respawnRegionId": 12850,
+        "respawnRegionName": "Lumbridge",
+        "respawnArea": "Lumbridge",
+        "world": 302
+      }
+    },
+    {
+      "type": "diaries",
+      "summary": "The player's achievement diary progress. Sent with the Diaries switch.",
+      "fields": {
+        "diaries": {
+          "type": "DiaryEntry[]",
+          "meaning": ""
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        }
+      },
+      "example": {
+        "type": "diaries",
+        "hash": "d10b…",
+        "diaries": [
+          {
+            "region": "VARROCK",
+            "tier": "ELITE",
+            "complete": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "diary_completed",
+      "summary": "The player completed an achievement diary tier. Sent with the Diaries switch.",
+      "fields": {
+        "diariesCompletedBefore": {
+          "type": "integer",
+          "meaning": "Diaries of that tier completed before this one."
+        },
+        "region": {
+          "type": "string",
+          "meaning": "Such as ARDOUGNE or KOUREND."
+        },
+        "tier": {
+          "type": "string",
+          "meaning": "EASY, MEDIUM, HARD or ELITE."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "diary_completed",
+        "region": "ARDOUGNE",
+        "tier": "HARD",
+        "diariesCompletedBefore": 4,
+        "where": {
+          "world": 302,
+          "x": 2662,
+          "y": 3305,
+          "plane": 0,
+          "regionId": 10547,
+          "regionName": "Ardougne",
+          "area": "Ardougne"
+        }
+      }
+    },
+    {
+      "type": "farming_patch",
+      "summary": "A farming patch the player can see changed state. Sent with the Farming patches switch.",
+      "fields": {
+        "value": {
+          "type": "integer",
+          "meaning": "The varbit's new value, which encodes the patch state."
+        },
+        "varbitId": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "farming_patch",
+        "varbitId": 4771,
+        "value": 12,
+        "where": {
+          "world": 302,
+          "x": 3058,
+          "y": 3307,
+          "plane": 0,
+          "regionId": 12083,
+          "regionName": "Falador",
+          "area": "Falador"
+        }
+      }
+    },
+    {
+      "type": "identity",
+      "summary": "Who the player is and which clan they are in. Always sent, on login and when it changes.",
+      "fields": {
+        "accountHash": {
+          "type": "string",
+          "meaning": "The account's stable id, an unsigned 64-bit number as text. It does not change with the name."
+        },
+        "accountType": {
+          "type": "string",
+          "meaning": "NORMAL, IRONMAN, ULTIMATE_IRONMAN, HARDCORE_IRONMAN, GROUP_IRONMAN, HARDCORE_GROUP_IRONMAN or UNRANKED_GROUP_IRONMAN."
+        },
+        "activity": {
+          "type": "string or null",
+          "meaning": "The world's activity text from the world list."
+        },
+        "clanJoinedAt": {
+          "type": "string or null",
+          "meaning": "ISO 8601."
+        },
+        "clanMemberCount": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "clanName": {
+          "type": "string or null",
+          "meaning": "Null outside a clan."
+        },
+        "clanOnlineCount": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "clanRank": {
+          "type": "string or null",
+          "meaning": "The player's rank title in the clan."
+        },
+        "pluginVersion": {
+          "type": "string",
+          "meaning": ""
+        },
+        "rsn": {
+          "type": "string",
+          "meaning": "The player's RuneScape name."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "meaning": "The plugin's protocol version."
+        },
+        "sessionStart": {
+          "type": "string",
+          "meaning": "When this login session started, ISO 8601."
+        },
+        "world": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "worldTypes": {
+          "type": "string[]",
+          "meaning": "Such as MEMBERS or PVP."
+        }
+      },
+      "example": {
+        "type": "identity",
+        "rsn": "Zezima",
+        "accountHash": "4519273648123",
+        "accountType": "NORMAL",
+        "world": 302,
+        "worldTypes": [
+          "MEMBERS"
+        ],
+        "activity": "Trade - Members",
+        "clanName": "Iron Foundry",
+        "clanRank": "Owner",
+        "clanJoinedAt": "2024-03-01",
+        "clanMemberCount": 312,
+        "clanOnlineCount": 41,
+        "sessionStart": "2026-10-13T18:02:11Z",
+        "pluginVersion": "1.0.0",
+        "schemaVersion": 1
+      }
+    },
+    {
+      "type": "interacting",
+      "summary": "The player started interacting with an NPC or another player. Sent with the Combat switch.",
+      "fields": {
+        "targetId": {
+          "type": "integer or null",
+          "meaning": "Null for a player."
+        },
+        "targetKind": {
+          "type": "string",
+          "meaning": "NPC, PLAYER or UNKNOWN."
+        },
+        "targetName": {
+          "type": "string or null",
+          "meaning": "Null for a player."
+        }
+      },
+      "example": {
+        "type": "interacting",
+        "targetKind": "NPC",
+        "targetId": 8061,
+        "targetName": "Vorkath"
+      }
+    },
+    {
+      "type": "level_up",
+      "summary": "The player gained a level. Sent with the Level-ups switch.",
+      "fields": {
+        "level": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "levelBefore": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "skill": {
+          "type": "string",
+          "meaning": "Such as ATTACK."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        },
+        "xpBefore": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "xpGained": {
+          "type": "integer",
+          "meaning": "Experience gained since the last reading."
+        }
+      },
+      "example": {
+        "type": "level_up",
+        "skill": "SLAYER",
+        "level": 93,
+        "levelBefore": 92,
+        "xpBefore": 6516000,
+        "xpGained": 2210,
+        "where": {
+          "world": 302,
+          "x": 1309,
+          "y": 3786,
+          "plane": 0,
+          "regionId": 5179,
+          "regionName": "Karuulm",
+          "area": "Karuulm"
+        }
+      }
+    },
+    {
+      "type": "location",
+      "summary": "The player's position. Sent with the Location switch.",
+      "fields": {
+        "area": {
+          "type": "string or null",
+          "meaning": "The same text as regionName."
+        },
+        "plane": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "region": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "regionName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "x": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "y": {
+          "type": "integer",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "location",
+        "x": 3185,
+        "y": 3436,
+        "plane": 0,
+        "region": 12854,
+        "regionName": "Varrock",
+        "area": "Varrock"
+      }
+    },
+    {
+      "type": "login_state",
+      "summary": "The player logged in or returned to the login screen. Always sent.",
+      "fields": {
+        "state": {
+          "type": "string",
+          "meaning": "LOGGED_IN or LOGIN_SCREEN."
+        }
+      },
+      "example": {
+        "type": "login_state",
+        "state": "LOGGED_IN"
+      }
+    },
+    {
+      "type": "loot",
+      "summary": "Loot the player received. Sent with the Loot switch.",
+      "fields": {
+        "items": {
+          "type": "Item[]",
+          "meaning": ""
+        },
+        "kc": {
+          "type": "integer or null",
+          "meaning": "The player's kill count for that source, when known."
+        },
+        "source": {
+          "type": "string or null",
+          "meaning": "The source's name. Null for loot from a player."
+        },
+        "sourceId": {
+          "type": "integer or null",
+          "meaning": "The NPC id, when the source is an NPC."
+        },
+        "sourceLevel": {
+          "type": "integer",
+          "meaning": "The source's combat level, 0 when it has none."
+        },
+        "sourceType": {
+          "type": "string",
+          "meaning": "What dropped it, such as NPC, EVENT or PICKPOCKET."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "loot",
+        "sourceType": "NPC",
+        "sourceId": 8061,
+        "source": "Vorkath",
+        "sourceLevel": 732,
+        "kc": 418,
+        "items": [
+          {
+            "id": 11286,
+            "qty": 1,
+            "name": "Draconic visage",
+            "price": 3800000,
+            "slot": -1,
+            "bankTab": null
+          }
+        ],
+        "where": {
+          "world": 302,
+          "x": 2272,
+          "y": 4062,
+          "plane": 0,
+          "regionId": 9023,
+          "regionName": "Vorkath",
+          "area": "Vorkath"
+        }
+      }
+    },
+    {
+      "type": "menu_action",
+      "summary": "A menu option the player chose on an object, NPC, item or emote. Sent with the Menu actions switch.",
+      "fields": {
+        "action": {
+          "type": "string",
+          "meaning": "The game's menu action type."
+        },
+        "id": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "option": {
+          "type": "string",
+          "meaning": "Such as Attack or Bank."
+        },
+        "target": {
+          "type": "string",
+          "meaning": "The target text without formatting tags."
+        },
+        "targetKind": {
+          "type": "string or null",
+          "meaning": "NPC, GAME_OBJECT, ITEM or EMOTE. Null for any other target."
+        }
+      },
+      "example": {
+        "type": "menu_action",
+        "action": "NPC_FIRST_OPTION",
+        "option": "Attack",
+        "target": "Vorkath (level-732)",
+        "id": 8061,
+        "targetKind": "NPC"
+      }
+    },
+    {
+      "type": "pet_drop",
+      "summary": "The player received a pet. Sent with the Pet drops switch.",
+      "fields": {
+        "message": {
+          "type": "string",
+          "meaning": "The game message that announced it."
+        },
+        "petItemId": {
+          "type": "integer or null",
+          "meaning": ""
+        },
+        "petName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "sourceId": {
+          "type": "integer or null",
+          "meaning": "That NPC's id, when known."
+        },
+        "sourceKind": {
+          "type": "string or null",
+          "meaning": "What the player was fighting, when known."
+        },
+        "sourceName": {
+          "type": "string or null",
+          "meaning": "That NPC's name, when known."
+        },
+        "trigger": {
+          "type": "string",
+          "meaning": "FOLLOWING, SNEAKING or BAGGED: how the game delivered the pet."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "pet_drop",
+        "trigger": "FOLLOWING",
+        "message": "You have a funny feeling like you're being followed.",
+        "petName": "Vorki",
+        "petItemId": 21992,
+        "sourceKind": "NPC",
+        "sourceId": 8061,
+        "sourceName": "Vorkath",
+        "where": {
+          "world": 302,
+          "x": 2272,
+          "y": 4062,
+          "plane": 0,
+          "regionId": 9023,
+          "regionName": "Vorkath",
+          "area": "Vorkath"
+        }
+      }
+    },
+    {
+      "type": "prayers",
+      "summary": "The player's active prayers changed. Sent with the Prayer switch.",
+      "fields": {
+        "active": {
+          "type": "PrayerActive[]",
+          "meaning": ""
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        }
+      },
+      "example": {
+        "type": "prayers",
+        "hash": "30",
+        "active": [
+          {
+            "id": 26,
+            "name": "RIGOUR"
+          }
+        ]
+      }
+    },
+    {
+      "type": "quest_completed",
+      "summary": "The player completed a quest. Sent with the Quests switch.",
+      "fields": {
+        "id": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "name": {
+          "type": "string",
+          "meaning": ""
+        },
+        "questsCompletedBefore": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "quest_completed",
+        "id": 3201,
+        "name": "DRAGON_SLAYER_II",
+        "questsCompletedBefore": 156,
+        "where": {
+          "world": 302,
+          "x": 2369,
+          "y": 4125,
+          "plane": 0,
+          "regionId": 9277,
+          "regionName": "Ungael",
+          "area": "Ungael"
+        }
+      }
+    },
+    {
+      "type": "quests",
+      "summary": "The player's quest list. Sent with the Quests switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "quests": {
+          "type": "QuestEntry[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "quests",
+        "hash": "8be2…",
+        "quests": [
+          {
+            "id": 3201,
+            "name": "DRAGON_SLAYER_II",
+            "state": "FINISHED"
+          }
+        ]
+      }
+    },
+    {
+      "type": "rune_pouch",
+      "summary": "The rune pouch's contents. Sent with the Rune pouch switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "slots": {
+          "type": "RunePouchSlot[]",
+          "meaning": "Each filled slot."
+        }
+      },
+      "example": {
+        "type": "rune_pouch",
+        "hash": "4ac1",
+        "slots": [
+          {
+            "slot": 0,
+            "itemId": 560,
+            "qty": 16000,
+            "name": "Death rune",
+            "price": 190
+          }
+        ]
+      }
+    },
+    {
+      "type": "slayer",
+      "summary": "The player's slayer task. Sent with the Slayer switch.",
+      "fields": {
+        "area": {
+          "type": "integer",
+          "meaning": "The assigned area's game id, 0 for none."
+        },
+        "areaName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "bossId": {
+          "type": "integer",
+          "meaning": "The boss's game id on a boss task."
+        },
+        "bossName": {
+          "type": "string or null",
+          "meaning": "Null today."
+        },
+        "count": {
+          "type": "integer",
+          "meaning": "Kills left on the task."
+        },
+        "countOriginal": {
+          "type": "integer",
+          "meaning": "Kills assigned."
+        },
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "master": {
+          "type": "integer",
+          "meaning": "The slayer master's game id."
+        },
+        "masterName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "points": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "target": {
+          "type": "integer",
+          "meaning": "The task's game id."
+        },
+        "targetName": {
+          "type": "string or null",
+          "meaning": ""
+        },
+        "tasksCompleted": {
+          "type": "integer",
+          "meaning": "Tasks completed in a row."
+        },
+        "wildyTasksCompleted": {
+          "type": "integer",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "slayer",
+        "hash": "77f0",
+        "count": 112,
+        "countOriginal": 180,
+        "target": 98,
+        "targetName": "Wyrms",
+        "area": 0,
+        "areaName": null,
+        "master": 8,
+        "masterName": "Konar",
+        "points": 1420,
+        "tasksCompleted": 61,
+        "wildyTasksCompleted": 0,
+        "bossId": 0,
+        "bossName": null
+      }
+    },
+    {
+      "type": "stats",
+      "summary": "The player's full skills table, after a login, a new connection or the switch turned on. A later change arrives as xp_gained or level_up. Sent with the Skills snapshot switch.",
+      "fields": {
+        "hash": {
+          "type": "string",
+          "meaning": "Fingerprint of the snapshot. The relay drops a snapshot with the same hash as the last one of its type."
+        },
+        "skills": {
+          "type": "SkillEntry[]",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "stats",
+        "hash": "f00d…",
+        "skills": [
+          {
+            "name": "ATTACK",
+            "level": 99,
+            "boosted": 112,
+            "xp": 13034431
+          }
+        ]
+      }
+    },
+    {
+      "type": "status_effect",
+      "summary": "Poison, venom, disease or cold started or ended. Sent with the Status effects switch.",
+      "fields": {
+        "active": {
+          "type": "boolean",
+          "meaning": "True when it started, false when it ended."
+        },
+        "effect": {
+          "type": "string",
+          "meaning": "POISON, VENOM, DISEASE or COLD."
+        },
+        "where": {
+          "type": "Where",
+          "meaning": "Where the player was when it happened."
+        }
+      },
+      "example": {
+        "type": "status_effect",
+        "effect": "VENOM",
+        "active": true,
+        "where": {
+          "world": 302,
+          "x": 2267,
+          "y": 3070,
+          "plane": 0,
+          "regionId": 8751,
+          "regionName": "Zul-Andra",
+          "area": "Zul-Andra"
+        }
+      }
+    },
+    {
+      "type": "vitals",
+      "summary": "Hitpoints, prayer, run energy, weight or special attack changed. Sent with the Vitals switch.",
+      "fields": {
+        "energy": {
+          "type": "integer",
+          "meaning": "Run energy, 0 to 100."
+        },
+        "hitpoints": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "maxHitpoints": {
+          "type": "integer",
+          "meaning": "Hitpoints level."
+        },
+        "maxPrayer": {
+          "type": "integer",
+          "meaning": "Prayer level."
+        },
+        "prayer": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "spec": {
+          "type": "integer",
+          "meaning": "Special attack energy, 0 to 100."
+        },
+        "weight": {
+          "type": "integer",
+          "meaning": "Carried weight in kilograms."
+        }
+      },
+      "example": {
+        "type": "vitals",
+        "energy": 87,
+        "weight": 31,
+        "spec": 50,
+        "hitpoints": 74,
+        "maxHitpoints": 99,
+        "prayer": 61,
+        "maxPrayer": 99
+      }
+    },
+    {
+      "type": "world_hop",
+      "summary": "The player changed worlds. Sent with the Location switch.",
+      "fields": {
+        "fromWorld": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "toWorld": {
+          "type": "integer",
+          "meaning": ""
+        }
+      },
+      "example": {
+        "type": "world_hop",
+        "fromWorld": 302,
+        "toWorld": 330
+      }
+    },
+    {
+      "type": "xp_gained",
+      "summary": "The player gained experience. Sent with the XP gains switch.",
+      "fields": {
+        "delta": {
+          "type": "integer",
+          "meaning": ""
+        },
+        "skill": {
+          "type": "string",
+          "meaning": "Such as ATTACK."
+        },
+        "xp": {
+          "type": "integer",
+          "meaning": "Total experience in the skill after the gain."
+        }
+      },
+      "example": {
+        "type": "xp_gained",
+        "skill": "ATTACK",
+        "xp": 13034431,
+        "delta": 120
+      }
+    }
+  ],
+  "shapes": {
+    "BoostEntry": "{ skill: skill name, diff: boosted level minus real level }",
+    "CatalogEntry": "{ taskId, name, description, tier, taskType, points, bossId, bossName }",
+    "ClanRosterMember": "{ name: member name, rank: rank title, joinedAt: join date as ISO 8601 or null }",
+    "ClanTitleEntry": "{ rank: rank number, titleId: title id, title: title text }",
+    "CollectionLogItem": "{ itemId, quantity, name, price, category or null }",
+    "CompletedTask": "{ taskId: task id, name: task name or null }",
+    "DiaryEntry": "{ region: diary region, tier: diary tier, complete: true when done }",
+    "Item": "{ id: item id, qty: quantity, name: item name, price: value of one item in coins, slot: container slot, or -1 for loot, bankTab: bank tab number or null }",
+    "ItemCause": "{ action: the menu action type, option: the menu option, target: the menu target, empty for another player, id: the target id }",
+    "ItemChange": "{ id: item id, qty: change in quantity, positive when gained and negative when lost, name: item name, price: value of one item in coins }",
+    "PrayerActive": "{ id: prayer id, name: prayer name }",
+    "QuestEntry": "{ id: quest id, name: quest name, state: NOT_STARTED, IN_PROGRESS or FINISHED }",
+    "RunePouchSlot": "{ slot, itemId, qty, name, price }",
+    "SkillEntry": "{ name: skill name, level: real level, boosted: current boosted level, xp: total experience }",
+    "Where": "{ world, x, y, plane, regionId, regionName, area }, each null when unknown"
+  },
+  "stats": [
+    {
+      "field": "schema",
+      "type": "int",
+      "meaning": "payload schema version; fields are only ever added"
+    },
+    {
+      "field": "relay",
+      "type": "object",
+      "meaning": ""
+    },
+    {
+      "field": "relay.version",
+      "type": "string",
+      "meaning": "relay release, numbered apart from the plugin's versions"
+    },
+    {
+      "field": "relay.commit",
+      "type": "string",
+      "meaning": ""
+    },
+    {
+      "field": "relay.builtAt",
+      "type": "string",
+      "meaning": "commit time of the revision, not the time of the build"
+    },
+    {
+      "field": "relay.goVersion",
+      "type": "string",
+      "meaning": ""
+    },
+    {
+      "field": "relay.protocolVersion",
+      "type": "int",
+      "meaning": "plugins that announce another version are refused"
+    },
+    {
+      "field": "relay.contractSha256",
+      "type": "string",
+      "meaning": "digest of the generated wire contract"
+    },
+    {
+      "field": "relay.startedAtMs",
+      "type": "int64",
+      "meaning": "kept across a handover to a new release"
+    },
+    {
+      "field": "relay.serverTimeMs",
+      "type": "int64",
+      "meaning": "time of this snapshot"
+    },
+    {
+      "field": "relay.signingKey",
+      "type": "string",
+      "meaning": "Ed25519 public key that verifies grants, base64url"
+    },
+    {
+      "field": "relay.signingKeyFingerprint",
+      "type": "string",
+      "meaning": "first 16 bytes of the key's SHA-256, hex"
+    },
+    {
+      "field": "relay.grantLifetimeSeconds",
+      "type": "int64",
+      "meaning": "counted from the in-game approval"
+    },
+    {
+      "field": "relay.limits",
+      "type": "object",
+      "meaning": "connection, message, authentication and rate limits"
+    },
+    {
+      "field": "relay.limits.identityFreshnessSeconds",
+      "type": "int64",
+      "meaning": "telemetry is refused once the last identity is older"
+    },
+    {
+      "field": "relay.limits.unauthedBurst",
+      "type": "float64",
+      "meaning": "token-bucket capacity before identification; a message costs one token, and each event in it one more"
+    },
+    {
+      "field": "relay.limits.unauthedRefillPerSecond",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.authedBurst",
+      "type": "float64",
+      "meaning": "token-bucket capacity after identification; a batch with more events is refused"
+    },
+    {
+      "field": "relay.limits.authedRefillPerSecond",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.socketsPerAccount",
+      "type": "int",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.pluginFrameBytesMax",
+      "type": "int64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.streamFrameBytesMax",
+      "type": "int64",
+      "meaning": "applies to frames a consumer sends, not to events it receives"
+    },
+    {
+      "field": "relay.limits.streamBufferEvents",
+      "type": "int",
+      "meaning": "unsent events held per stream; further ones are dropped"
+    },
+    {
+      "field": "relay.limits.identityTimeoutSeconds",
+      "type": "int64",
+      "meaning": "a plugin connection without an identity is then closed"
+    },
+    {
+      "field": "relay.limits.pluginPingIntervalSeconds",
+      "type": "int64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.pluginPongTimeoutSeconds",
+      "type": "int64",
+      "meaning": "counted from an unanswered ping; the connection is then closed"
+    },
+    {
+      "field": "relay.limits.streamAuthTimeoutSeconds",
+      "type": "int64",
+      "meaning": "covers the grant and the signed challenge"
+    },
+    {
+      "field": "relay.limits.streamPingIntervalSeconds",
+      "type": "int64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.streamPongTimeoutSeconds",
+      "type": "int64",
+      "meaning": "counted from an unanswered ping; the stream is then closed"
+    },
+    {
+      "field": "relay.limits.consentWaitSeconds",
+      "type": "int64",
+      "meaning": "an unanswered in-game prompt then expires"
+    },
+    {
+      "field": "relay.limits.upgradeBurst",
+      "type": "float64",
+      "meaning": "token-bucket capacity for connection attempts per address; it does not limit open connections"
+    },
+    {
+      "field": "relay.limits.upgradeRefillPerSecond",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.consentBurst",
+      "type": "float64",
+      "meaning": "token-bucket capacity for prompts to one clan or player, across all services"
+    },
+    {
+      "field": "relay.limits.consentRefillPerSecond",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.promptBurst",
+      "type": "float64",
+      "meaning": "token-bucket capacity for claim and verification prompts from one address to one clan or player"
+    },
+    {
+      "field": "relay.limits.promptRefillPerSecond",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "relay.limits.dataRequestSecondsMax",
+      "type": "int64",
+      "meaning": "applies to the wait for a snapshot and to the length of a window"
+    },
+    {
+      "field": "relay.limits.dataRequestBytesMax",
+      "type": "int64",
+      "meaning": "event data collected for one request"
+    },
+    {
+      "field": "live",
+      "type": "object",
+      "meaning": "current connections, and rates averaged over the last 10 s"
+    },
+    {
+      "field": "live.pluginsOnline",
+      "type": "int",
+      "meaning": "includes connections that have not identified a player"
+    },
+    {
+      "field": "live.pluginsAuthenticated",
+      "type": "int",
+      "meaning": "connections that identified a player; two clients on one account count twice"
+    },
+    {
+      "field": "live.streamsOpen",
+      "type": "int",
+      "meaning": "authenticated connections; a consumer opens one for each clan or player"
+    },
+    {
+      "field": "live.consumersOnline",
+      "type": "int",
+      "meaning": "distinct consumer keys, regardless of their number of streams"
+    },
+    {
+      "field": "live.clansLive",
+      "type": "int",
+      "meaning": "clans with at least one identified plugin"
+    },
+    {
+      "field": "live.clansStreamed",
+      "type": "int",
+      "meaning": "clans with at least one open stream"
+    },
+    {
+      "field": "live.playersStreamed",
+      "type": "int",
+      "meaning": "players with a personal stream; streams of their clans are not included"
+    },
+    {
+      "field": "live.revocationsHeld",
+      "type": "int",
+      "meaning": "a revoked grant is held until its expiry"
+    },
+    {
+      "field": "live.eventsInPerSecond",
+      "type": "float64",
+      "meaning": "accepted events, 10 s average"
+    },
+    {
+      "field": "live.eventsOutPerSecond",
+      "type": "float64",
+      "meaning": "delivered events, 10 s average"
+    },
+    {
+      "field": "live.bytesInPerSecond",
+      "type": "float64",
+      "meaning": "10 s average"
+    },
+    {
+      "field": "live.bytesOutPerSecond",
+      "type": "float64",
+      "meaning": "10 s average"
+    },
+    {
+      "field": "totals",
+      "type": "object",
+      "meaning": "counts since the relay started, kept across a handover"
+    },
+    {
+      "field": "totals.pluginConnections",
+      "type": "uint64",
+      "meaning": "every reconnect counts"
+    },
+    {
+      "field": "totals.pluginAuthentications",
+      "type": "uint64",
+      "meaning": "connections that identified a player, each counted once"
+    },
+    {
+      "field": "totals.streamConnections",
+      "type": "uint64",
+      "meaning": "every reconnect counts"
+    },
+    {
+      "field": "totals.streamAuthentications",
+      "type": "uint64",
+      "meaning": "connections with a valid grant and proof of its private key"
+    },
+    {
+      "field": "totals.eventsAccepted",
+      "type": "uint64",
+      "meaning": "includes events without a connected consumer"
+    },
+    {
+      "field": "totals.eventsDelivered",
+      "type": "uint64",
+      "meaning": "counted once per receiving stream"
+    },
+    {
+      "field": "totals.bytesIn",
+      "type": "uint64",
+      "meaning": "plugin and consumer messages, without protocol overhead"
+    },
+    {
+      "field": "totals.bytesOut",
+      "type": "uint64",
+      "meaning": "plugin and consumer messages, without protocol overhead"
+    },
+    {
+      "field": "totals.claims",
+      "type": "map[string]uint64",
+      "meaning": "clan authorization requests by outcome"
+    },
+    {
+      "field": "totals.playerClaims",
+      "type": "map[string]uint64",
+      "meaning": "player authorization requests by outcome"
+    },
+    {
+      "field": "totals.verifies",
+      "type": "map[string]uint64",
+      "meaning": "requests to confirm a player's name and account, by outcome"
+    },
+    {
+      "field": "totals.dataRequests",
+      "type": "map[string]uint64",
+      "meaning": "snapshots and time-limited windows requested by authorized services, by outcome"
+    },
+    {
+      "field": "totals.commandRequests",
+      "type": "map[string]uint64",
+      "meaning": "command submissions by outcome, including rejected ones"
+    },
+    {
+      "field": "totals.commands",
+      "type": "map[string]uint64",
+      "meaning": "commands accepted for delivery, by type"
+    },
+    {
+      "field": "totals.commandFramesSent",
+      "type": "uint64",
+      "meaning": "counted once per receiving plugin connection"
+    },
+    {
+      "field": "totals.revokes",
+      "type": "map[string]uint64",
+      "meaning": "consumer-initiated grant revocations by outcome"
+    },
+    {
+      "field": "totals.streamsRevoked",
+      "type": "uint64",
+      "meaning": "streams closed by consumer-initiated revocations"
+    },
+    {
+      "field": "latency",
+      "type": "object",
+      "meaning": "percentiles are upper bounds of histogram buckets; null before the first measurement"
+    },
+    {
+      "field": "latency.pluginPingP50Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.pluginPingP95Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.pluginPingP99Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.streamPingP50Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.streamPingP95Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.streamPingP99Ms",
+      "type": "float64 or null",
+      "meaning": ""
+    },
+    {
+      "field": "latency.pluginSessionP50Seconds",
+      "type": "float64 or null",
+      "meaning": "closed connections only"
+    },
+    {
+      "field": "latency.streamSessionP50Seconds",
+      "type": "float64 or null",
+      "meaning": "closed streams only"
+    },
+    {
+      "field": "health",
+      "type": "object",
+      "meaning": ""
+    },
+    {
+      "field": "health.refusals",
+      "type": "map[string]uint64",
+      "meaning": "refused telemetry by reason; a batch counts once"
+    },
+    {
+      "field": "health.pluginDisconnects",
+      "type": "map[string]uint64",
+      "meaning": "by cause"
+    },
+    {
+      "field": "health.streamDisconnects",
+      "type": "map[string]uint64",
+      "meaning": "by cause"
+    },
+    {
+      "field": "health.streamAuthFailures",
+      "type": "map[string]uint64",
+      "meaning": "by reason"
+    },
+    {
+      "field": "health.duplicates",
+      "type": "uint64",
+      "meaning": "repeated batches and unchanged snapshots"
+    },
+    {
+      "field": "health.throttled",
+      "type": "uint64",
+      "meaning": "includes batches above the size limit; a batch counts once"
+    },
+    {
+      "field": "health.slowConsumerDrops",
+      "type": "uint64",
+      "meaning": "events discarded because a stream's buffer was full"
+    },
+    {
+      "field": "health.protocolRefusals",
+      "type": "uint64",
+      "meaning": ""
+    },
+    {
+      "field": "health.identityTimeouts",
+      "type": "uint64",
+      "meaning": "plugin 1.0.0 causes these at the login screen and without a clan"
+    },
+    {
+      "field": "health.dedupRatio",
+      "type": "float64 or null",
+      "meaning": "duplicates / (accepted + duplicates)"
+    },
+    {
+      "field": "health.deliveryRatio",
+      "type": "float64 or null",
+      "meaning": "delivered / (delivered + slow-consumer drops)"
+    },
+    {
+      "field": "health.fanOutRatio",
+      "type": "float64 or null",
+      "meaning": "delivered / accepted; events without a connected consumer lower it"
+    },
+    {
+      "field": "mix",
+      "type": "map[string]uint64",
+      "meaning": "accepted events by type; unknown types count as other"
+    },
+    {
+      "field": "process",
+      "type": "object",
+      "meaning": ""
+    },
+    {
+      "field": "process.memoryBytes",
+      "type": "uint64",
+      "meaning": "obtained by the Go runtime, including free pages"
+    },
+    {
+      "field": "process.heapBytes",
+      "type": "uint64",
+      "meaning": "includes garbage not yet collected"
+    },
+    {
+      "field": "process.goroutines",
+      "type": "int",
+      "meaning": ""
+    },
+    {
+      "field": "process.gcCycles",
+      "type": "uint32",
+      "meaning": ""
+    },
+    {
+      "field": "process.gcPauseMs",
+      "type": "float64",
+      "meaning": ""
+    },
+    {
+      "field": "process.openFiles",
+      "type": "int",
+      "meaning": "includes network connections"
+    }
+  ],
+  "words": [
+    {
+      "list": "close",
+      "program": "relay",
+      "words": [
+        {
+          "word": "client_closed",
+          "text": "Closed by the client"
+        },
+        {
+          "word": "connection_lost",
+          "text": "Connection lost"
+        },
+        {
+          "word": "pong_timeout",
+          "text": "Ping not answered"
+        },
+        {
+          "word": "identity_timeout",
+          "text": "Did not identify"
+        },
+        {
+          "word": "protocol_mismatch",
+          "text": "Outdated protocol"
+        },
+        {
+          "word": "account_changed",
+          "text": "Account changed"
+        },
+        {
+          "word": "unauthed_flood",
+          "text": "Sent before identifying"
+        },
+        {
+          "word": "reidentify_ignored",
+          "text": "Ignored re-identify"
+        },
+        {
+          "word": "logged_out_flood",
+          "text": "Sent while logged out"
+        },
+        {
+          "word": "replaced",
+          "text": "Replaced by a newer socket"
+        },
+        {
+          "word": "auth_failed",
+          "text": "Handshake refused"
+        },
+        {
+          "word": "auth_timeout",
+          "text": "Handshake timed out"
+        },
+        {
+          "word": "grant_revoked",
+          "text": "Grant revoked"
+        }
+      ]
+    },
+    {
+      "list": "outcome",
+      "program": "relay",
+      "words": [
+        {
+          "word": "ok",
+          "text": "Completed"
+        },
+        {
+          "word": "no_plugin_online",
+          "text": "No plugin online"
+        },
+        {
+          "word": "timed_out",
+          "text": "Timed out"
+        },
+        {
+          "word": "throttled",
+          "text": "Rate-limited"
+        },
+        {
+          "word": "unauthorized",
+          "text": "Unauthorized"
+        },
+        {
+          "word": "bad_request",
+          "text": "Bad request"
+        },
+        {
+          "word": "withdrawn",
+          "text": "Withdrawn"
+        },
+        {
+          "word": "declined",
+          "text": "Declined"
+        },
+        {
+          "word": "plugin_outdated",
+          "text": "Plugin outdated"
+        }
+      ]
+    },
+    {
+      "list": "reason",
+      "program": "relay",
+      "words": [
+        {
+          "word": "unauthenticated",
+          "text": "Not identified"
+        },
+        {
+          "word": "clan_unverified",
+          "text": "Clan not verified"
+        },
+        {
+          "word": "identity_stale",
+          "text": "Identity out of date"
+        },
+        {
+          "word": "logged_out",
+          "text": "Logged out"
+        }
+      ]
+    },
+    {
+      "list": "event",
+      "program": "relay",
+      "words": [
+        {
+          "word": "other",
+          "text": "Other"
+        }
+      ]
+    },
+    {
+      "list": "incident",
+      "program": "watchdog",
+      "words": [
+        {
+          "word": "unreachable",
+          "text": "Unreachable"
+        },
+        {
+          "word": "slow",
+          "text": "Slow responses"
+        },
+        {
+          "word": "restart",
+          "text": "Restarted"
+        }
+      ]
+    }
+  ]
+}

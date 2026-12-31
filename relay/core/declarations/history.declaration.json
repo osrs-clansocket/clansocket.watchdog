@@ -1,0 +1,136 @@
+{
+    "answers": [
+        {
+            "path": "/v1/totals",
+            "fields": [
+                { "field": "schema", "type": "int", "meaning": "answer schema version" },
+                { "field": "sinceMs", "type": "int", "meaning": "start of the first counted run" },
+                { "field": "startedAtMs", "type": "int", "meaning": "start of the present run" },
+                { "field": "earlier", "type": "object", "meaning": "counts of every ended run, summed" },
+                { "field": "earlier.totals", "type": "object", "meaning": "counts under the names of the stats' totals" },
+                { "field": "earlier.health", "type": "object", "meaning": "counts under the names of the stats' health" },
+                { "field": "earlier.mix", "type": "object", "meaning": "accepted events per event type" },
+                { "field": "current", "type": "object", "meaning": "counts of the present run at the last probe" },
+                { "field": "current.totals", "type": "object", "meaning": "counts under the names of the stats' totals" },
+                { "field": "current.health", "type": "object", "meaning": "counts under the names of the stats' health" },
+                { "field": "current.mix", "type": "object", "meaning": "accepted events per event type" },
+                { "field": "watchdog", "type": "object", "meaning": "the watchdog that answers" },
+                { "field": "watchdog.version", "type": "string", "meaning": "release version" },
+                { "field": "watchdog.startedAtMs", "type": "int", "meaning": "start of the watchdog" },
+                {
+                    "field": "watchdog.lastProbeMs",
+                    "type": "int or null",
+                    "meaning": "time of the last probe, null ahead of the first"
+                },
+                {
+                    "field": "watchdog.lastProbeOk",
+                    "type": "bool or null",
+                    "meaning": "outcome of the last probe, null ahead of the first"
+                }
+            ]
+        },
+        {
+            "path": "/v1/history",
+            "fields": [
+                { "field": "schema", "type": "int", "meaning": "answer schema version" },
+                { "field": "range", "type": "string", "meaning": "the range the request asked for" },
+                { "field": "fromMs", "type": "int", "meaning": "start of the range" },
+                { "field": "toMs", "type": "int", "meaning": "end of the range" },
+                {
+                    "field": "uptime",
+                    "type": "float64 or null",
+                    "meaning": "share of the probes that succeeded, null without a probe"
+                },
+                { "field": "peaks", "type": "object", "meaning": "highest value of each figure in the range" },
+                { "field": "peaks.plugins", "type": "float64", "meaning": "highest count of plugins online" },
+                { "field": "peaks.streams", "type": "float64", "meaning": "highest count of open streams" },
+                { "field": "peaks.consumers", "type": "float64", "meaning": "highest count of consumers online" },
+                { "field": "peaks.eventsIn", "type": "float64", "meaning": "highest events received per second" },
+                { "field": "peaks.eventsOut", "type": "float64", "meaning": "highest events delivered per second" },
+                { "field": "peaks.latencyMs", "type": "float64", "meaning": "highest probe latency" },
+                { "field": "samples", "type": "list", "meaning": "merged samples, oldest first" },
+                { "field": "samples.t", "type": "int", "meaning": "start of the sample" },
+                { "field": "samples.n", "type": "int", "meaning": "probes merged into the sample" },
+                { "field": "samples.nUp", "type": "int", "meaning": "merged probes that succeeded" },
+                { "field": "samples.latencyMs", "type": "float64", "meaning": "mean probe latency" },
+                { "field": "samples.plugins", "type": "float64", "meaning": "mean plugins online" },
+                { "field": "samples.pluginsMax", "type": "float64", "meaning": "highest plugins online" },
+                { "field": "samples.streams", "type": "float64", "meaning": "mean open streams" },
+                { "field": "samples.streamsMax", "type": "float64", "meaning": "highest open streams" },
+                { "field": "samples.consumers", "type": "float64", "meaning": "mean consumers online" },
+                { "field": "samples.consumersMax", "type": "float64", "meaning": "highest consumers online" },
+                { "field": "samples.eventsIn", "type": "float64", "meaning": "mean events received per second" },
+                { "field": "samples.eventsOut", "type": "float64", "meaning": "mean events delivered per second" },
+                { "field": "samples.bytesIn", "type": "float64", "meaning": "mean bytes received per second" },
+                { "field": "samples.bytesOut", "type": "float64", "meaning": "mean bytes delivered per second" },
+                { "field": "samples.pingMs", "type": "float64", "meaning": "mean plugin ping" },
+                { "field": "samples.nPing", "type": "int", "meaning": "merged probes that held a plugin ping" },
+                { "field": "days", "type": "list", "meaning": "one entry for each UTC day of the range" },
+                { "field": "days.startMs", "type": "int", "meaning": "start of the day" },
+                {
+                    "field": "days.uptime",
+                    "type": "float64 or null",
+                    "meaning": "uptime of the day, null without a probe"
+                },
+                { "field": "watchdog", "type": "object", "meaning": "the watchdog that answers" },
+                { "field": "watchdog.version", "type": "string", "meaning": "release version" },
+                { "field": "watchdog.startedAtMs", "type": "int", "meaning": "start of the watchdog" },
+                {
+                    "field": "watchdog.lastProbeMs",
+                    "type": "int or null",
+                    "meaning": "time of the last probe, null ahead of the first"
+                },
+                {
+                    "field": "watchdog.lastProbeOk",
+                    "type": "bool or null",
+                    "meaning": "outcome of the last probe, null ahead of the first"
+                }
+            ]
+        },
+        {
+            "path": "/v1/incidents",
+            "fields": [
+                { "field": "schema", "type": "int", "meaning": "answer schema version" },
+                { "field": "incidents", "type": "list", "meaning": "incidents of the last 90 days, newest first" },
+                { "field": "incidents.startMs", "type": "int", "meaning": "start of the incident" },
+                {
+                    "field": "incidents.endMs",
+                    "type": "int or null",
+                    "meaning": "end of the incident, null while it lasts"
+                },
+                { "field": "incidents.cause", "type": "string", "meaning": "a word of the vocabulary's list incident" },
+                {
+                    "field": "ranges",
+                    "type": "list",
+                    "meaning": "one entry for each range of the history, shortest first"
+                },
+                { "field": "ranges.range", "type": "string", "meaning": "a range the history answers" },
+                {
+                    "field": "ranges.uptime",
+                    "type": "float64 or null",
+                    "meaning": "share of the probes that succeeded in the range, null without a probe"
+                },
+                { "field": "days", "type": "list", "meaning": "one entry for each UTC day of the last 90 days" },
+                { "field": "days.startMs", "type": "int", "meaning": "start of the day" },
+                {
+                    "field": "days.uptime",
+                    "type": "float64 or null",
+                    "meaning": "uptime of the day, null without a probe"
+                },
+                { "field": "watchdog", "type": "object", "meaning": "the watchdog that answers" },
+                { "field": "watchdog.version", "type": "string", "meaning": "release version" },
+                { "field": "watchdog.startedAtMs", "type": "int", "meaning": "start of the watchdog" },
+                {
+                    "field": "watchdog.lastProbeMs",
+                    "type": "int or null",
+                    "meaning": "time of the last probe, null ahead of the first"
+                },
+                {
+                    "field": "watchdog.lastProbeOk",
+                    "type": "bool or null",
+                    "meaning": "outcome of the last probe, null ahead of the first"
+                }
+            ]
+        }
+    ]
+}
